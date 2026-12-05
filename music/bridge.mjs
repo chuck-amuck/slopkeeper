@@ -125,7 +125,7 @@ export function createBridge(options = {}) {
       req.once('close', () => sse.delete(res));
       return;
     }
-    if (!['POST /fetch', 'POST /lookup', 'POST /similar', 'POST /clip', 'POST /search'].includes(route)) return json(res, 404, { error: 'not found' });
+    if (!['POST /fetch', 'POST /match', 'POST /lookup', 'POST /similar', 'POST /clip', 'POST /search'].includes(route)) return json(res, 404, { error: 'not found' });
     let body;
     try {
       let raw = '';
@@ -137,18 +137,22 @@ export function createBridge(options = {}) {
     if (route === 'POST /search') return searchRoute(res, body);
     const song = typeof body?.uri === 'string' && typeof body.title === 'string' && typeof body.artist === 'string' && Number.isFinite(body.durationMs);
     const link = typeof body?.url === 'string' && /^https:\/\//.test(body.url);
-    if (route === 'POST /fetch' ? !song && !link : !link) return json(res, 400, { error: 'say which song or link' });
+    // A song from Spotify is looked up by its name and length; a link is already where it comes from
+    if (route === 'POST /fetch' ? !song && !link : route === 'POST /match' ? !song : !link) return json(res, 400, { error: 'say which song or link' });
     if (!youtube.state.ready) return json(res, 503, { error: youtube.state.message || 'yt-dlp isn’t ready' });
     const asked = performance.now();
     try {
+      const spotifySong = { uri: body.uri, title: body.title, artist: body.artist, durationMs: body.durationMs };
       const answer =
-        route === 'POST /lookup'
-          ? await youtube.lookup(body.url, Number.isInteger(body.count) ? body.count : 1, body.shuffle === true)
-          : route === 'POST /clip'
-            ? await youtube.clip(body.url)
-            : route === 'POST /similar'
-              ? await youtube.similar(body.url)
-              : await youtube.fetchAudio(link ? { url: body.url } : { uri: body.uri, title: body.title, artist: body.artist, durationMs: body.durationMs });
+        route === 'POST /match'
+          ? await youtube.match(spotifySong)
+          : route === 'POST /lookup'
+            ? await youtube.lookup(body.url, Number.isInteger(body.count) ? body.count : 1, body.shuffle === true)
+            : route === 'POST /clip'
+              ? await youtube.clip(body.url)
+              : route === 'POST /similar'
+                ? await youtube.similar(body.url)
+                : await youtube.fetchAudio(link ? { url: body.url } : spotifySong);
       // How long yt-dlp took, for the bot's timing of a song's start. A song that was here already took none
       if (route === 'POST /fetch' && !answer.kept) res.setHeader('server-timing', `ytdlp;dur=${(performance.now() - asked).toFixed(1)}`);
       if (answer.error) return json(res, answer.missing ? 404 : 502, { error: answer.error });

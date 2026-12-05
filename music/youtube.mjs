@@ -19,6 +19,13 @@ const MAX_SEARCH_ANSWER = 256 * 1024;
 // A search's answer is kept this long, for a few at most, so asking again (as chat does, or a fallback) doesn't ask YouTube
 export const SEARCH_KEEP_MS = 5 * 60_000;
 const MOST_SEARCHES_KEPT = 500;
+// Where a Spotify song comes from is looked up for a whole playlist when it's queued, a few at once beside downloads and
+// searches, and kept for hours, found or not, so its turn to play needn't search again
+const MATCHES_AT_ONCE = 2;
+export const MATCH_KEEP_MS = 6 * 60 * 60_000;
+// Not being found is kept for less long, as a search can come back empty while YouTube is holding back
+export const MISSING_KEEP_MS = 60 * 60_000;
+const MOST_MATCHES_KEPT = 2000;
 const SAFE_FILE = /^[\w.-]+$/;
 // A video downloaded for the soundboard's editor is kept this long after it was last asked for, and checked for this often
 export const CLIP_KEEP_MS = 60 * 60_000;
@@ -34,9 +41,15 @@ export function createFetcher(o) {
   const clipIndexFile = path.join(o.clipDir, 'index.json');
   const state = { ready: false, version: null, message: 'Starting yt-dlp' };
   const pending = new Map();
-  const lanes = { fetch: { most: AT_ONCE, running: 0, waiting: [] }, search: { most: SEARCHES_AT_ONCE, running: 0, waiting: [] } };
+  const lanes = {
+    fetch: { most: AT_ONCE, running: 0, waiting: [] },
+    search: { most: SEARCHES_AT_ONCE, running: 0, waiting: [] },
+    match: { most: MATCHES_AT_ONCE, running: 0, waiting: [] },
+  };
   /** Searches answered lately, by what was asked */
   const searched = new Map();
+  /** Where Spotify songs come from, or that they can't be found, by songKey */
+  const matched = new Map();
   let searchVersion = null;
   let updateTimer;
   let sweepTimer;
@@ -168,7 +181,16 @@ export function createFetcher(o) {
     }
     if (pending.has(key)) return pending.get(key);
     const job = (async () => {
-      const answer = await run(request);
+      // A song looked up lately: from where it was found, or not looked for again
+      const known = request.uri ? keptMatch(key) : undefined;
+      if (known?.missing) return known;
+      const fromKnown = known?.url ? await run({ url: known.url }).catch((err) => ({ error: err.message })) : null;
+      let answer = fromKnown ?? (await run(request));
+      // Searched for afresh when where it was found turns it down now
+      if (fromKnown?.error) {
+        matched.delete(key);
+        answer = await run(request);
+      }
       if (answer.error) return answer;
       if (typeof answer.file !== 'string' || !SAFE_FILE.test(answer.file)) throw new Error('yt-dlp named the file oddly');
       const entry = { file: answer.file, source: answer.source ?? null, url: answer.url ?? null, title: answer.title ?? null, durationMs: answer.durationMs ?? null };
@@ -177,6 +199,46 @@ export function createFetcher(o) {
       return entry;
     })().finally(() => pending.delete(key));
     pending.set(key, job);
+    return job;
+  }
+
+  /** A Spotify song's kept lookup, while it's fresh: `{ source, url }`, or `{ error, missing }` when it wasn't found */
+  function keptMatch(key, now = Date.now()) {
+    const kept = matched.get(key);
+    if (kept && now - kept.at < (kept.answer.missing ? MISSING_KEEP_MS : MATCH_KEEP_MS)) return kept.answer;
+    matched.delete(key);
+    return undefined;
+  }
+
+  /**
+   * Where a Spotify song would come from, without downloading it: `{ source, url }`, or `{ error, missing: true }` when
+   * nothing on YouTube or SoundCloud names it at its length. A song already downloaded comes from there. Answers are kept
+   * for MATCH_KEEP_MS, and only one lookup runs for the same song
+   */
+  async function match(request, now = Date.now()) {
+    const key = songKey(request);
+    const known = keptMatch(key, now);
+    if (known) return { ...known, kept: true };
+    const index = readIndex();
+    // Kept from before songs were kept by name too, under their link alone
+    const have = index[key] ?? index[request.uri];
+    if (have?.url && fs.existsSync(path.join(o.audioDir, have.file))) return { source: have.source, url: have.url, kept: true };
+    if (pending.has(`match ${key}`)) return pending.get(`match ${key}`);
+    const job = (async () => {
+      const answer = await run({ title: request.title, artist: request.artist, durationMs: request.durationMs, match: true }, 'match');
+      // A clear answer only: any other error may be YouTube turning it away for now
+      if (answer.missing || (!answer.error && typeof answer.url === 'string')) {
+        const kept = answer.missing ? { error: answer.error, missing: true } : { source: answer.source ?? null, url: answer.url };
+        matched.delete(key);
+        matched.set(key, { at: Date.now(), answer: kept });
+        for (const old of matched.keys()) {
+          if (matched.size <= MOST_MATCHES_KEPT) break;
+          matched.delete(old);
+        }
+      }
+      return answer;
+    })().finally(() => pending.delete(`match ${key}`));
+    pending.set(`match ${key}`, job);
     return job;
   }
 
@@ -268,6 +330,7 @@ export function createFetcher(o) {
   return {
     state,
     fetchAudio,
+    match,
     search,
     clip,
     sweepClips,

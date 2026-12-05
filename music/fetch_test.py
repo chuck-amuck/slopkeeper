@@ -65,6 +65,101 @@ class Find(unittest.TestCase):
             self.assertEqual(self.listed, ['Daft Punk Get Lucky'])
 
 
+MARIO = {'artist': 'Arcade Player', 'title': "Let's Go Lightly (Mario Party)", 'durationMs': 89000}
+
+
+class Names(unittest.TestCase):
+    def test_a_result_must_name_the_song(self):
+        self.assertTrue(fetch.names_song("Mario Party 1 OST - Let's Go Lightly", "Let's Go Lightly (Mario Party)"))
+        self.assertTrue(fetch.names_song('Mario Party - Wide, Wide Ocean [Minigame Tune]', 'The Wide, Wide Ocean (Mario Party)'))
+        self.assertTrue(fetch.names_song('Simon & Garfunkel - Bridge Over Troubled Water', 'Bridge over Troubled Water'))
+        self.assertTrue(fetch.names_song('Up and Down', 'Up & Down (feat. Someone)'))
+        # Only as long as the song: seen picked for a Mario Party playlist
+        self.assertFalse(fetch.names_song('Time After Time (From "McDonald\'s Christmas Advert 2021") (16-Bit Mabel Emulation)', 'Duel Time!'))
+        self.assertFalse(fetch.names_song('Kirameki Wacci [Music Box] (Anime Your Lie In April ED)', 'Panic'))
+
+    def test_spellings_and_spotifys_endings_dont_count(self):
+        self.assertTrue(fetch.names_song('Queen – Bohemian Rhapsody (Official Video Remastered)', 'Bohemian Rhapsody - Remastered 2011'))
+        self.assertTrue(fetch.names_song('Mr Brightside - Radio', 'Mr. Brightside - Radio Edit'))
+        self.assertTrue(fetch.names_song('Dont Stop Me Now', "Don't Stop Me Now"))
+        self.assertTrue(fetch.names_song('Cafe del Mar', 'Café del Mar'))
+        # A long name may be a word short, a short one not
+        self.assertTrue(fetch.names_song('Bridge Over Troubled Waters', 'Bridge over Troubled Water'))
+        self.assertFalse(fetch.names_song('Everyone a Super Star', "Everyone's a Super Star (Credits Theme)"))
+        # A name in another script is matched by its length alone, as an upload may be romanised
+        self.assertTrue(fetch.names_song('Yoru ni Kakeru', '夜に駆ける'))
+
+    def test_a_title_all_in_brackets_keeps_its_words(self):
+        self.assertEqual(fetch.name_words('(Intro)'), ['intro'])
+
+    def test_search_results_that_dont_name_it_are_passed_over(self):
+        entries = [
+            {'title': 'Something Else Entirely', 'duration': 89, 'url': 'https://soundcloud.com/a/wrong'},
+            {'title': "Mario Party 1 OST - Let's Go Lightly", 'duration': 90, 'url': 'https://soundcloud.com/a/right'},
+        ]
+        self.assertEqual(fetch.pick_listed(entries, MARIO)['url'], 'https://soundcloud.com/a/right')
+
+
+class Candidates(unittest.TestCase):
+    """A song's uploads in order, and SoundCloud's locked ones passed over"""
+
+    def setUp(self):
+        self.saved = fetch.music_songs, fetch.listed, fetch.locked, fetch.download, fetch.find_listed
+        fetch.find_listed = lambda song, words: None
+        fetch.music_songs = lambda words: [{'videoId': 'aaaaaaaaaaa', 'title': 'Something Else', 'duration_seconds': 200}]
+        self.results = {
+            'ytsearch5': [],
+            'scsearch5': [
+                {'title': "Let's Go Lightly", 'duration': 89, 'url': 'https://soundcloud.com/a/locked'},
+                {'title': "Mario Party - Let's Go Lightly", 'duration': 88, 'url': 'https://soundcloud.com/a/open'},
+            ],
+        }
+        fetch.listed = lambda query, count=5: self.results[query.split(':')[0]]
+        fetch.locked = lambda url: url.endswith('/locked')
+
+    def tearDown(self):
+        fetch.music_songs, fetch.listed, fetch.locked, fetch.download, fetch.find_listed = self.saved
+
+    def test_match_passes_over_a_locked_track(self):
+        self.assertEqual(fetch.answer({**MARIO, 'match': True}), {'source': 'soundcloud', 'url': 'https://soundcloud.com/a/open'})
+
+    def test_match_says_missing_when_nothing_names_it(self):
+        self.results['scsearch5'] = [{'title': 'Panic', 'duration': 89, 'url': 'https://soundcloud.com/a/x'}]
+        self.assertTrue(fetch.answer({**MARIO, 'match': True}).get('missing'))
+
+    def test_without_youtube_musics_answer_it_isnt_said_to_be_missing(self):
+        fetch.music_songs = lambda words: None
+        self.results['scsearch5'] = []
+        answer = fetch.answer({**MARIO, 'match': True})
+        self.assertIn('error', answer)
+        self.assertNotIn('missing', answer)
+        # Found elsewhere, it's found all the same
+        self.results['scsearch5'] = [{'title': "Let's Go Lightly", 'duration': 89, 'url': 'https://soundcloud.com/a/open'}]
+        self.assertEqual(fetch.answer({**MARIO, 'match': True})['url'], 'https://soundcloud.com/a/open')
+
+    def test_a_download_refused_as_locked_goes_on_to_the_next(self):
+        asked = []
+
+        def download(url, folder):
+            asked.append(url)
+            if url.endswith('/locked'):
+                raise RuntimeError('ERROR: [soundcloud] 1174506418: This video is DRM protected')
+            return {'webpage_url': url, 'title': 'Lightly', 'duration': 88}, f'{folder}/soundcloud-1.mp3'
+
+        fetch.download = download
+        got = fetch.answer({**MARIO, 'dir': '/data/audio'})
+        self.assertEqual(asked, ['https://soundcloud.com/a/locked', 'https://soundcloud.com/a/open'])
+        self.assertEqual((got['source'], got['file']), ('soundcloud', 'soundcloud-1.mp3'))
+
+    def test_other_download_errors_arent_passed_over(self):
+        def download(url, folder):
+            raise RuntimeError('Sign in to confirm your age')
+
+        fetch.download = download
+        with self.assertRaisesRegex(RuntimeError, 'confirm your age'):
+            fetch.answer({**MARIO, 'dir': '/data/audio'})
+
+
 class FakeYDL:
     """Stands in for yt-dlp, failing with what `fails` says for the options it's given"""
 

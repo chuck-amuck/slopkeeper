@@ -208,9 +208,11 @@ export function autoplayToEnd() {
 
 /**
  * Adds songs to the end, or after the song playing with `next`. Songs people add go ahead of those Autoplay added at the end, which
- * only fill in after them. Returns how many fitted
+ * only fill in after them. `from` says where they came from ("from <playlist>", "by <artist>"), for saying how many of
+ * them can't be found.
+ * Returns how many fitted
  */
-export function addTracks(guildId: string, tracks: Track[], who: string, next = false): number {
+export function addTracks(guildId: string, tracks: Track[], who: string, next = false, from?: string): number {
   const rows = queueOf(guildId);
   const room = Math.max(0, MOST_QUEUED - rows.length);
   const adding = tracks.slice(0, room);
@@ -223,11 +225,13 @@ export function addTracks(guildId: string, tracks: Track[], who: string, next = 
   const insert = db.prepare(
     'INSERT INTO music_queue (guild_id, pos, uri, title, artist, album, cover, duration_ms, added_by, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
+  const ids: number[] = [];
   transaction(() => {
-    adding.forEach((t, i) => insert.run(guildId, before + step * (i + 1), t.uri, t.title, t.artist, t.album, t.cover, t.durationMs, who, Date.now()));
+    adding.forEach((t, i) => ids.push(Number(insert.run(guildId, before + step * (i + 1), t.uri, t.title, t.artist, t.album, t.cover, t.durationMs, who, Date.now()).lastInsertRowid)));
     renumber(guildId);
   });
   fetchNext(guildId);
+  if (who !== AUTOPLAY) void checkAdded(guildId, ids, who, from).catch((err) => console.error('Music: looking up the songs added failed:', err));
   cardChanged(guildId);
   if (adding.some((t) => !t.cover)) void fillCovers();
   if (who !== AUTOPLAY) {
@@ -417,6 +421,68 @@ export function clearQueue(guildId: string, who: string) {
   if (s) void topUp(s);
 }
 
+// A Spotify song is only a name and a length, played from an upload on YouTube or SoundCloud that the music container
+// finds. Songs people add are looked up as they're added, a few at a time from the front of the queue, and the ones
+// with no upload are taken out, so they don't come up only to be skipped
+const LOOKED_UP_AT_ONCE = 2;
+/** The most of one add looked up, from its front: the rest are only found, or skipped, at their turn */
+const MOST_LOOKED_UP = 100;
+/** What was taken out is said on the music card and the web player this long */
+const LEFT_OUT_SHOWN_MS = 10 * 60_000;
+/** The last note about songs taken out, by server */
+const leftOut = new Map<string, { note: string; until: number }>();
+
+function leftOutNote(guildId: string) {
+  const left = leftOut.get(guildId);
+  if (left && left.until > Date.now()) return left.note;
+  leftOut.delete(guildId);
+  return null;
+}
+
+/** Looks up the Spotify songs just added (by id) and takes out those that can't be found, saying how many in Activity and on the card */
+export async function checkAdded(guildId: string, ids: number[], who: string, from?: string) {
+  if (unavailable()) return;
+  const rows = queueOf(guildId)
+    .filter((r) => ids.includes(r.id) && r.uri.startsWith('spotify:'))
+    .slice(0, MOST_LOOKED_UP);
+  if (!rows.length) return;
+  const missing: QueueRow[] = [];
+  const waiting = [...rows];
+  const lookUp = async (row: QueueRow) => {
+    let answer: Awaited<ReturnType<typeof askYoutube>>;
+    try {
+      answer = await askYoutube('/match', { uri: row.uri, title: row.title, artist: row.artist, durationMs: row.duration_ms });
+    } catch {
+      // Not known either way, so it waits for its turn to play
+      return;
+    }
+    if (!answer.missing) return;
+    // The song playing, or starting, is skipped by the player as before
+    if (sessions.get(guildId)?.current.id === row.id) return;
+    if (!db.prepare('DELETE FROM music_queue WHERE id = ? AND guild_id = ?').run(row.id, guildId).changes) return;
+    missing.push(row);
+    const s = sessions.get(guildId);
+    if (s) seedTakenOut(s, [row.id]);
+    fetchNext(guildId);
+    cardChanged(guildId);
+  };
+  await Promise.all(
+    Array.from({ length: LOOKED_UP_AT_ONCE }, async () => {
+      for (let row = waiting.shift(); row; row = waiting.shift()) await lookUp(row);
+    }),
+  );
+  if (!missing.length) return;
+  const s = sessions.get(guildId);
+  if (s) void topUp(s);
+  const one = missing.length === 1;
+  const what = one ? missing[0]!.title : `${missing.length} of ${rows.length} songs${from ? ` ${from}` : ''}`;
+  const why = one ? 'isn’t on YouTube or SoundCloud, so it was taken out of the queue' : 'aren’t on YouTube or SoundCloud, so they were taken out of the queue';
+  console.log(`Music: ${what} ${why} (${missing.slice(0, 5).map((r) => r.title).join(', ')}${missing.length > 5 ? ', …' : ''})`);
+  logActivity(guildId, who, `${one ? `**${what}**` : what} ${why}`);
+  leftOut.set(guildId, { note: `${what} ${why}.`, until: Date.now() + LEFT_OUT_SHOWN_MS });
+  cardChanged(guildId);
+}
+
 // ---------- the music container ----------
 
 // The song playing, or first to play, and the one after it
@@ -429,7 +495,7 @@ const SLOW_SONG_S = 8;
 const asBridge = () => ({ authorization: `Bearer ${config.musicToken}`, 'content-type': 'application/json' });
 
 /** Asks the music container something about YouTube. A 404 is "not found", with the reason; anything else that isn't fine throws */
-export async function askYoutube(where: '/fetch' | '/lookup' | '/similar' | '/clip', body: Record<string, unknown>, trace?: perf.Trace): Promise<Record<string, unknown> & { missing?: string }> {
+export async function askYoutube(where: '/fetch' | '/match' | '/lookup' | '/similar' | '/clip', body: Record<string, unknown>, trace?: perf.Trace): Promise<Record<string, unknown> & { missing?: string }> {
   const res = await fetch(`${config.musicUrl}${where}`, { method: 'POST', headers: asBridge(), body: JSON.stringify(body), signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   const answer = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   const ytdlp = perf.serverTiming(res.headers.get('server-timing')).get('ytdlp');
@@ -492,6 +558,7 @@ function fetchNext(guildId: string) {
     setTimeout(() => askedAhead.delete(row.uri), ASKED_AHEAD_MS).unref();
     void fetchShared(row)
       .then((found) => {
+        if ('missing' in found) console.error(`Music: couldn’t find ${row.title} ahead of its turn: ${found.missing}`);
         // Read for levelling now, so it starts without that wait when its turn comes
         if ('file' in found && setting(guildId, 'evenMusic')) void songLevel(found.file);
         // Autoplay knows the video a Spotify song was matched to before it plays
@@ -650,6 +717,7 @@ async function playCurrent(s: Session, fromMs = 0): Promise<string | null> {
   }
   if (s.turn !== turn || sessions.get(s.guild.id) !== s) return null;
   if ('missing' in found) {
+    console.error(`Music: couldn’t find ${row.title}, so it was skipped: ${found.missing}`);
     const note = uploadedName(row.uri) ? `The file for ${row.title} is gone, so it was skipped.` : `Couldn’t find ${row.title} on YouTube or SoundCloud, so it was skipped.`;
     const next = await moveOn(s);
     if (sessions.get(s.guild.id) !== s) return note;
@@ -1479,7 +1547,7 @@ async function lookUp(url: string, shuffle = false): Promise<{ name: string; tra
 export async function queueFrom(guildId: string, input: string, who: string, next: boolean, shuffle = false): Promise<string> {
   const found = await resolve(guildId, input, shuffle);
   if (!found.tracks.length) throw new SpotifyError(`**${found.name}** has no songs that can be played here.`);
-  const added = addTracks(guildId, found.tracks, who, next);
+  const added = addTracks(guildId, found.tracks, who, next, found.tracks.length > 1 ? `from ${found.name}` : undefined);
   if (!added) throw new SpotifyError(`The queue is full (${MOST_QUEUED} songs).`);
   const songs = `${added}${shuffle && found.tracks.length > 1 ? ' random' : ''} song${added === 1 ? '' : 's'}`;
   const what = found.tracks.length === 1 ? `**${found.name}**` : `${songs} from **${found.name}**`;
@@ -1502,10 +1570,10 @@ export async function queueArtist(guildId: string, ref: string, who: string, nex
   const { found, answered, failed, name: artist } = await artistSongsFor(guildId, ref);
   const tracks = pick(found, shuffle);
   if (!tracks.length) throw new SpotifyError(`No songs by **${artist}** on ${sourceNames(answered)}.${failed ? ` ${failed}` : ''}`);
-  const added = addTracks(guildId, tracks, who, next);
-  if (!added) throw new SpotifyError(`The queue is full (${MOST_QUEUED} songs).`);
   // As the service spells it, rather than every artist on the first song
   const named = tracks[0].artist.split(', ').find((a) => a.toLowerCase() === artist.trim().toLowerCase()) ?? artist.trim();
+  const added = addTracks(guildId, tracks, who, next, `by ${named}`);
+  if (!added) throw new SpotifyError(`The queue is full (${MOST_QUEUED} songs).`);
   const what = `${added} song${added === 1 ? '' : 's'} by **${named}**`;
   logActivity(guildId, who, `Added ${what} to the music queue${next ? ' to play next' : ''}`);
   return `Added ${what}${added < tracks.length ? ` (only ${added} fitted)` : ''}.`;
@@ -1533,7 +1601,7 @@ export function musicState(guildId: string) {
     // Playing a sound elsewhere from the soundboard takes the bot, and the music, with it
     channelId: s ? ((s.stopAudio && botChannelId(guildId)) || s.channelId) : null,
     positionMs: s ? Math.round(Math.min(positionOf(s), s.current.duration_ms)) : 0,
-    note: s?.note ?? null,
+    note: s?.note ?? leftOutNote(guildId),
     via: s?.via ?? null,
     /** The song Autoplay's songs are like, for their heading */
     autoplayLike: s?.autoplayFrom?.title ?? null,
@@ -1580,7 +1648,8 @@ export function musicCard(guildId: string, page = 0) {
       .setDescription([`${cut(song.artist, 200)} · ${time(song.duration_ms)}`, progress, state.note && `-# ${state.note}`].filter(Boolean).join('\n'));
     if (song.cover) embed.setThumbnail(song.cover);
   } else {
-    embed.setTitle('🎵 Music').setDescription(rows.length ? 'Not playing. ▶ starts the queue in your voice channel.' : 'The queue is empty. Add songs with /music play.');
+    const idle = rows.length ? 'Not playing. ▶ starts the queue in your voice channel.' : 'The queue is empty. Add songs with /music play.';
+    embed.setTitle('🎵 Music').setDescription([idle, state.note && `-# ${state.note}`].filter(Boolean).join('\n'));
   }
   if (waiting.length) {
     const first = shown * CARD_PAGE;
@@ -2042,6 +2111,7 @@ export const musicChannelFor = (guildId: string) => sessions.get(guildId)?.chann
 export function resetMusic(next: PlayerStatus | null = null) {
   askedAhead.clear();
   fetching.clear();
+  leftOut.clear();
   toppingUp.clear();
   stillLooking.clear();
   for (const timer of redraws.values()) clearTimeout(timer);

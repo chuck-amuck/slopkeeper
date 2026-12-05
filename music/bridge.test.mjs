@@ -22,6 +22,12 @@ const FAKE_FETCH = `
   let raw = '';
   process.stdin.on('data', (c) => (raw += c)).on('end', () => {
     const r = JSON.parse(raw);
+    if (r.match) {
+      fs.appendFileSync(r.dir + '/../runs.log', 'match ' + r.title + '\\n');
+      if (r.title === 'Broken') return console.log(JSON.stringify({ error: 'HTTP Error 429' }));
+      if (r.title === 'Missing') return console.log(JSON.stringify({ error: 'No match on YouTube or SoundCloud.', missing: true }));
+      return console.log(JSON.stringify({ source: 'soundcloud', url: 'https://soundcloud.com/band/' + r.title.replace(/\\W/g, '') }));
+    }
     fs.appendFileSync(r.dir + '/../runs.log', (r.uri ?? r.url ?? r.similar) + (r.info ? ' info' : r.similar ? ' similar' : r.clip ? ' clip' : '') + '\\n');
     if (r.clip && r.url.includes('missing')) return console.log(JSON.stringify({ error: 'Video unavailable', missing: true }));
     if (r.clip) {
@@ -192,6 +198,39 @@ test('a song with no match, a failing yt-dlp and an odd answer each say so', asy
   assert.equal((await fetchSong(base, { url: 'file:///etc/passwd' })).status, 400);
   assert.equal((await ask(base, '/fetch', { method: 'POST', body: '{' })).status, 400);
   assert.equal((await fetch(`${base}/fetch`, { method: 'POST', body: JSON.stringify(song(4)) })).status, 401);
+});
+
+const matchSong = (base, body) => ask(base, '/match', { method: 'POST', body: JSON.stringify(body) });
+
+test('a song is looked up without downloading, kept, and later downloaded from where it was found', async () => {
+  const dataDir = temp();
+  const { base } = await bridge({ dataDir });
+  const found = await matchSong(base, song(1));
+  assert.equal(found.status, 200);
+  assert.deepEqual(await found.json(), { source: 'soundcloud', url: 'https://soundcloud.com/band/Song1' });
+  assert.equal((await (await matchSong(base, song(1))).json()).kept, true);
+  assert.deepEqual(runs(dataDir), ['match Song 1'], 'asked once');
+  // Its turn to play downloads that link, without searching again
+  assert.equal((await fetchSong(base, song(1))).status, 200);
+  assert.deepEqual(runs(dataDir), ['match Song 1', 'https://soundcloud.com/band/Song1']);
+  // Downloaded, it's where it came from
+  assert.equal((await (await matchSong(base, song(1))).json()).kept, true);
+  assert.equal(runs(dataDir).length, 2);
+});
+
+test('a song that can’t be found is kept as missing, and one that fails isn’t kept', async () => {
+  const dataDir = temp();
+  const { base } = await bridge({ dataDir });
+  const missing = await matchSong(base, song(1, { title: 'Missing' }));
+  assert.equal(missing.status, 404);
+  assert.match((await missing.json()).error, /No match/);
+  // Its turn to play says so at once
+  assert.equal((await fetchSong(base, song(1, { title: 'Missing' }))).status, 404);
+  assert.deepEqual(runs(dataDir), ['match Missing']);
+  assert.equal((await matchSong(base, song(2, { title: 'Broken' }))).status, 502);
+  assert.equal((await matchSong(base, song(2, { title: 'Broken' }))).status, 502);
+  assert.equal(runs(dataDir).filter((r) => r === 'match Broken').length, 2, 'asked again');
+  assert.equal((await matchSong(base, { url: 'https://www.youtube.com/watch?v=abc' })).status, 400, 'a link is no song to look up');
 });
 
 test('a link can be looked up without downloading, and downloaded when it plays', async () => {

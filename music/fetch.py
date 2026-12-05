@@ -1,17 +1,21 @@
 # Finds a song on YouTube Music, YouTube or SoundCloud and downloads its audio, or reads what a pasted link is.
 # Reads one JSON request on stdin and writes one JSON answer on stdout:
 #   {"title", "artist", "durationMs", "dir"}  a song from Spotify, matched by name and length, then downloaded
-#   {"url", "dir"}                            a YouTube or SoundCloud link, downloaded
+#   {"title", "artist", "durationMs", "match": true}
+#                                             where such a song would come from, without downloading it, or `missing`
+#   {"url", "dir"}                           a YouTube or SoundCloud link, downloaded
 #   {"url", "info": true, "count", "shuffle"} what a link is, without downloading it: a song, or up to `count` songs of a YouTube
 #                                             playlist or SoundCloud set, picked at random with `shuffle`
 #   {"similar"}                               songs like a YouTube video, from YouTube Music's mix for it
 #   {"url", "clip": true, "dir"}              a video or track to cut a soundboard sound from, downloaded with its picture
 import functools
+import itertools
 import json
 import os
 import random
 import re
 import sys
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote, urlparse
 
@@ -46,6 +50,14 @@ CLIP_MAX_BYTES = 200 * 1024 * 1024
 # would play, which yt-dlp waits out, often 5 seconds or more. If it fails, as when YouTube changes it, yt-dlp's usual
 # clients are asked
 QUICK_CLIENT = {'youtube': {'player_client': ['visionos']}}
+# A search result's title must hold every word of the song's own name, apart from these
+SMALL_WORDS = {'the', 'a', 'an', 'and', 'of'}
+# How Spotify says which recording it is, after the name: " - Remastered 2011", " - Radio Edit", " - From "Film"", " - Live at…"
+VERSION_ENDING = re.compile(r'\s+-\s+.*\b(remaster(ed)?|edit|version|live|mix|mono|stereo|from|single|bonus|demo|acoustic|instrumental|recorded|deluxe|anniversary|\d{4})\b.*$', re.I)
+# How many of a song's possible uploads are tried, when one is locked
+MOST_TRIED = 3
+# yt-dlp's error for a track that's locked, as some on SoundCloud are, which can't be downloaded at all
+DRM = re.compile(r'DRM protected', re.I)
 # What a video's title says besides the song, like (Official Video) or [4K Remaster]
 EXTRAS = re.compile(r'\s*[(\[][^)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|remaster(ed)?|hd|4k|mv)\b[^)\]]*[)\]]', re.I)
 
@@ -59,12 +71,48 @@ def close_enough(seconds, wanted_ms):
     return bool(seconds) and abs(seconds - wanted_ms / 1000) <= SLACK
 
 
+def words_in(text):
+    """A title's words, lower-cased, without accents or apostrophes, so Café and Cafe, Don't and Dont are the same"""
+    plain = unicodedata.normalize('NFKD', text.replace('&', ' and '))
+    plain = ''.join(c for c in plain if not unicodedata.combining(c))
+    return re.findall(r'[^\W_]+', re.sub(r"['’`]", '', plain.lower()))
+
+
+def name_words(title):
+    """The words of a song's own name: not what's in brackets, after feat. or in Spotify's " - Remastered 2011" kind of
+    ending, and not the small words"""
+    plain = re.sub(r'[(\[][^)\]]*[)\]]', ' ', title)
+    plain = VERSION_ENDING.sub(' ', plain)
+    plain = re.sub(r'\s(feat|ft)\b.*$', ' ', plain, flags=re.I)
+    # A title that's all brackets, like (Intro), keeps them
+    words = words_in(plain) or words_in(title)
+    return [w for w in words if w not in SMALL_WORDS] or words
+
+
+def names_song(found, wanted):
+    """Whether a search result's title names the song, as a search finds anything of the right length otherwise"""
+    words = name_words(wanted)
+    # A name in another script can't be told from a romanised upload's, so only its length counts for it, as before
+    if re.search(r'[^\W\d_a-z]', ''.join(words)):
+        return True
+    has = set(words_in(found or ''))
+    left_out = sum(word not in has for word in words)
+    # A long name may be spelled a little differently, so it can be a word short
+    return left_out == 0 or (left_out == 1 and len(words) >= 4)
+
+
+def fitting(entries, song):
+    """The search results of the right length that name the song and aren't another version, in order"""
+    return [
+        e
+        for e in entries
+        if close_enough(e.get('duration'), song['durationMs']) and names_song(e.get('title'), song['title']) and not other_version(e.get('title'), song['title'])
+    ]
+
+
 def pick_listed(entries, song):
-    """The first search result of the right length that isn't another version"""
-    for e in entries:
-        if close_enough(e.get('duration'), song['durationMs']) and not other_version(e.get('title'), song['title']):
-            return e
-    return None
+    """The first search result of the right length that names the song and isn't another version"""
+    return next(iter(fitting(entries, song)), None)
 
 
 def ydl(extra=None):
@@ -111,26 +159,73 @@ def from_music(found, song):
     return None
 
 
-def find(song):
-    """The best upload of a Spotify song: YouTube Music's official audio, then YouTube, then SoundCloud"""
+def search_words(song):
+    return f"{song['artist'].split(',')[0].strip()} {song['title']}"
+
+
+def candidates(song, found=None):
+    """A Spotify song's uploads, best first: YouTube Music's official audio, then YouTube, then SoundCloud. Each source is
+    only searched once the ones before it are used up. `found` is YouTube Music's answer, when it was asked already"""
     artist = song['artist'].split(',')[0].strip()
-    words = f"{artist} {song['title']}"
+    words = search_words(song)
     # Its API gives each song's length with the search, so no song's page need be opened
-    found = music_songs(words)
-    if found:
-        url = from_music(found, song)
-        if url:
-            return 'youtube', url
-    else:
-        # Without an answer from its API, from its page instead, which takes a few seconds more
-        listed_music = find_listed(song, words)
-        if listed_music:
-            return 'youtube', listed_music
+    if found is None:
+        found = music_songs(words)
+    # Without an answer from its API, from its page instead, which takes a few seconds more
+    url = from_music(found, song) if found else find_listed(song, words)
+    if url:
+        yield 'youtube', url
     for source, query in [('youtube', f"ytsearch5:{artist} - {song['title']} audio"), ('soundcloud', f'scsearch5:{words}')]:
-        found = pick_listed(listed(query), song)
-        if found:
-            return source, found.get('url') or found.get('webpage_url')
-    return None, None
+        # Its page rather than SoundCloud's API address, so a match kept for later is a link fetch.py takes
+        for e in fitting(listed(query), song):
+            yield source, e.get('webpage_url') or e.get('url')
+
+
+def find(song):
+    """The best upload of a Spotify song, or (None, None)"""
+    return next(candidates(song), (None, None))
+
+
+def locked(url):
+    """Whether a SoundCloud track is locked, which reading what it is says, in under a second"""
+    try:
+        with ydl() as y:
+            y.extract_info(url, download=False, process=False)
+    except Exception as err:
+        return bool(DRM.search(str(err)))
+    return False
+
+
+NO_MATCH = {'error': 'No match on YouTube or SoundCloud.', 'missing': True}
+
+
+def match(song):
+    """Where a Spotify song would come from, passing over SoundCloud's locked tracks. A song is only said to be missing
+    when YouTube Music's own search answered: without it, the other searches may be YouTube holding back for a while,
+    and the bot takes a missing song out of the queue"""
+    found = music_songs(search_words(song))
+    for source, url in itertools.islice(candidates(song, found if found is not None else []), MOST_TRIED):
+        if source == 'soundcloud' and locked(url):
+            continue
+        return {'source': source, 'url': url}
+    return NO_MATCH if found is not None else {'error': 'YouTube Music’s search didn’t answer, so this wasn’t looked for everywhere.'}
+
+
+def fetch_song(song, folder):
+    """A Spotify song found and downloaded. A locked upload is passed over for the next one"""
+    refused = None
+    for source, url in itertools.islice(candidates(song), MOST_TRIED):
+        try:
+            info, path = download(url, folder)
+        except Exception as err:
+            if not DRM.search(str(err)):
+                raise
+            refused = err
+            continue
+        return {'source': source, 'url': info.get('webpage_url') or url, 'title': info.get('title'), 'durationMs': round((info.get('duration') or 0) * 1000), 'file': path.rsplit('/', 1)[-1]}
+    if refused:
+        raise refused
+    return NO_MATCH
 
 
 def find_listed(song, words):
@@ -421,11 +516,9 @@ def answer(request):
             return lookup(url, request.get('count') or 1, request.get('shuffle') is True)
         info, path = download(url, request['dir'])
         return {**about(info, url), 'source': info.get('extractor_key', '').lower(), 'file': path.rsplit('/', 1)[-1]}
-    source, url = find(request)
-    if not url:
-        return {'error': 'No match on YouTube or SoundCloud.', 'missing': True}
-    info, path = download(url, request['dir'])
-    return {'source': source, 'url': info.get('webpage_url') or url, 'title': info.get('title'), 'durationMs': round((info.get('duration') or 0) * 1000), 'file': path.rsplit('/', 1)[-1]}
+    if request.get('match'):
+        return match(request)
+    return fetch_song(request, request['dir'])
 
 
 if __name__ == '__main__':

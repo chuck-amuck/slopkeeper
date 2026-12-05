@@ -70,6 +70,9 @@ const audio = new Map<string, Buffer>();
 // The music container. Songs are "downloaded" unless `youtube` says a song is missing, fails, or waits until the test lets it go on
 const fetched: string[] = [];
 const youtube = new Map<string, 'missing' | 'fail' | Promise<void>>();
+// Songs looked up as they're added: found, unless `matches` says one is missing, fails, or waits until the test lets it go on
+const matchAsked: string[] = [];
+const matches = new Map<string, 'missing' | 'fail' | Promise<void>>();
 // YouTube Music's mixes, for Autoplay: each video's lists itself and four others, unless `mixes` gives its own. A test can hold them all
 interface MixSong {
   url: string;
@@ -122,6 +125,19 @@ mock.method(globalThis, 'fetch', async (url: string, init: RequestInit = {}) => 
     const file = `yt-${key.slice(-4)}.webm`;
     if (!unseen.has(key)) writeFileSync(`${config.musicAudioDir}/${file}`, audio.get(key) ?? '');
     return Response.json({ file, source: 'youtube', url: body.uri ? watch(`yt${body.uri.slice(-9)}`) : body.url });
+  }
+  if (where === '/match') {
+    const { uri } = JSON.parse(init.body as string) as { uri: string };
+    matchAsked.push(uri);
+    let how = matches.get(uri);
+    // Held, it answers whatever the test says by the time it lets it go
+    if (how instanceof Promise) {
+      await how;
+      how = matches.get(uri);
+    }
+    if (how === 'missing') return Response.json({ error: 'No match on YouTube or SoundCloud.' }, { status: 404 });
+    if (how === 'fail') return Response.json({ error: 'HTTP Error 429' }, { status: 502 });
+    return Response.json({ source: 'youtube', url: watch(`yt${uri.slice(-9)}`) });
   }
   if (where === '/similar') {
     const { url: link } = JSON.parse(init.body as string) as { url: string };
@@ -224,6 +240,8 @@ beforeEach(() => {
   fetched.length = 0;
   played.length = 0;
   youtube.clear();
+  matchAsked.length = 0;
+  matches.clear();
   unseen.clear();
   covers.clear();
   similarAsked.length = 0;
@@ -562,14 +580,16 @@ test('skipping while paused waits on the next song until play is pressed', async
   stopMusic(id, 'u1');
 });
 
-test('a song YouTube doesn’t have is skipped and says so', async () => {
+test('a song YouTube doesn’t have is skipped and says so', async (t) => {
   const { id, guild, channel } = server();
+  const logged = t.mock.method(console, 'error', () => {});
   youtube.set(song(1).uri, 'missing');
   addTracks(id, [song(1), song(2)], 'u1');
   assert.equal(await startMusic(guild, channel), null);
   assert.deepEqual(titles(id), ['Song 2']);
   assert.equal(lastPlayed().file, audioFile(2));
   assert.equal(musicState(id).note, 'Couldn’t find Song 1 on YouTube or SoundCloud, so it was skipped.');
+  assert.ok(logged.mock.calls.some((c) => /couldn’t find Song 1, so it was skipped: No match/.test(String(c.arguments[0]))), 'and in the log');
   stopMusic(id, 'u1');
   // Nothing left to play says so straight away
   addTracks(id, [song(1)], 'u1');
@@ -586,6 +606,52 @@ test('when several songs in a row are missing, the note names the last one skipp
   await startMusic(guild, channel);
   assert.equal(lastPlayed().file, audioFile(3));
   assert.equal(musicState(id).note, 'Couldn’t find Song 2 on YouTube or SoundCloud, so it was skipped.');
+  stopMusic(id, 'u1');
+});
+
+/** Waits for the songs added to have been looked up, `count` of them in all since the test started */
+async function lookedUp(count: number) {
+  for (let i = 0; i < 500 && matchAsked.length < count; i++) await sleep(2);
+  await sleep(10);
+}
+
+test('songs added that can’t be found are taken out before their turn, and said once', async (t) => {
+  const { id } = server();
+  t.mock.method(console, 'log', () => {});
+  matches.set(song(2).uri, 'missing');
+  matches.set(song(4).uri, 'missing');
+  addTracks(id, [1, 2, 3, 4, 5].map((n) => song(n)), 'u1', false, 'from Road Trip');
+  await lookedUp(5);
+  assert.deepEqual(matchAsked, [1, 2, 3, 4, 5].map((n) => song(n).uri), 'from the front of the queue');
+  assert.deepEqual(titles(id), ['Song 1', 'Song 3', 'Song 5']);
+  const line = '2 of 5 songs from Road Trip aren’t on YouTube or SoundCloud, so they were taken out of the queue';
+  assert.equal(recentActivity(id, 1)[0]!.action, line);
+  assert.equal(musicState(id).note, `${line}.`);
+  // A song added on its own is named
+  matches.set(song(6).uri, 'missing');
+  addTracks(id, [song(6)], 'u1');
+  await lookedUp(6);
+  assert.equal(recentActivity(id, 1)[0]!.action, '**Song 6** isn’t on YouTube or SoundCloud, so it was taken out of the queue');
+  assert.equal(musicState(id).note, 'Song 6 isn’t on YouTube or SoundCloud, so it was taken out of the queue.');
+  // Songs from a link are where they come from already
+  addTracks(id, [{ ...song(7), uri: watch('abcdefghijk') }], 'u1');
+  await sleep(10);
+  assert.equal(matchAsked.length, 6);
+});
+
+test('the song playing isn’t taken out by its lookup, and a song whose lookup fails waits for its turn', async () => {
+  const { id, guild, channel } = server();
+  let letGo!: () => void;
+  matches.set(song(1).uri, new Promise<void>((resolve) => (letGo = resolve)));
+  matches.set(song(2).uri, 'fail');
+  addTracks(id, [song(1), song(2)], 'u1');
+  assert.equal(await startMusic(guild, channel), null);
+  matches.set(song(1).uri, 'missing');
+  letGo();
+  await lookedUp(2);
+  assert.deepEqual(titles(id), ['Song 1', 'Song 2']);
+  assert.equal(musicState(id).note, null);
+  assert.ok(!recentActivity(id, 5).some((a) => /taken out/.test(a.action)));
   stopMusic(id, 'u1');
 });
 
