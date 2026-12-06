@@ -225,7 +225,7 @@ export function createFetcher(o) {
     if (have?.url && fs.existsSync(path.join(o.audioDir, have.file))) return { source: have.source, url: have.url, kept: true };
     if (pending.has(`match ${key}`)) return pending.get(`match ${key}`);
     const job = (async () => {
-      const answer = await run({ title: request.title, artist: request.artist, durationMs: request.durationMs, match: true }, 'match');
+      const answer = await run({ title: request.title, artist: request.artist, durationMs: request.durationMs, album: request.album ?? '', match: true }, 'match');
       // A clear answer only: any other error may be YouTube turning it away for now
       if (answer.missing || (!answer.error && typeof answer.url === 'string')) {
         const kept = answer.missing ? { error: answer.error, missing: true } : { source: answer.source ?? null, url: answer.url };

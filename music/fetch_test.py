@@ -47,9 +47,7 @@ class Find(unittest.TestCase):
         self.assertEqual(self.listed, [])
 
     def test_only_the_first_few_are_weighed(self):
-        self.answer([
-            {'videoId': 'aaaaaaaaaaa', 'title': 'Get Lucky', 'duration_seconds': 369},
-            {'videoId': 'bbbbbbbbbbb', 'title': 'Get Lucky', 'duration_seconds': 120},
+        self.answer([{'videoId': f'{n}' * 11, 'title': 'Get Lucky', 'duration_seconds': 369} for n in range(1, 6)] + [
             {'videoId': 'ccccccccccc', 'title': 'Get Lucky', 'duration_seconds': 248},
         ])
         self.assertEqual(fetch.find(SONG), (None, None))
@@ -63,6 +61,59 @@ class Find(unittest.TestCase):
             fetch.find_listed = lambda song, words: self.listed.append(words) or 'https://music.youtube.com/watch?v=ddddddddddd'
             self.assertEqual(fetch.find(SONG), ('youtube', 'https://music.youtube.com/watch?v=ddddddddddd'))
             self.assertEqual(self.listed, ['Daft Punk Get Lucky'])
+
+
+def music_song(video, title, seconds, artists=(), album=None):
+    """One of YouTube Music's song results, as ytmusicapi gives it"""
+    return {'videoId': video * 11, 'title': title, 'duration_seconds': seconds, 'artists': [{'name': a} for a in artists], 'album': {'name': album} if album else None}
+
+
+def music_pick(found, song):
+    url = fetch.from_music(found, song)
+    return url and url[-1]
+
+
+class Weighing(unittest.TestCase):
+    """Which of YouTube Music's songs a Spotify song is played from"""
+
+    MAGMA = {'artist': 'Arcade Player', 'title': "Bowser's Magma Mountain (Mario Party)", 'durationMs': 96000}
+
+    def test_the_songs_own_artist_beats_an_earlier_one_of_the_right_length(self):
+        found = [music_song('a', "Bowser's Magma Mountain", 95, ['Anime your Music']), music_song('b', "Bowser's Magma Mountain", 97, ['Arcade Player'])]
+        self.assertEqual(music_pick(found, self.MAGMA), 'b')
+        # Without it, another artist's recording of the song still plays
+        self.assertEqual(music_pick(found[:1], self.MAGMA), 'a')
+
+    def test_the_artist_and_name_allow_an_album_versions_length(self):
+        found = [music_song('a', 'Get Lucky', 258, ['Daft Punk', 'Pharrell Williams'])]
+        self.assertEqual(music_pick(found, SONG), 'a')
+        # Another artist's needs the length within 5 s
+        self.assertIsNone(music_pick([music_song('a', 'Get Lucky', 258, ['Someone Else'])], SONG))
+        self.assertEqual(music_pick([music_song('a', 'Get Lucky', 252, ['Someone Else'])], SONG), 'a')
+
+    def test_the_length_alone_isnt_enough(self):
+        self.assertIsNone(music_pick([music_song('a', 'Magma Burning', 96, ['Someone Else'])], self.MAGMA))
+        # Nor the artist's other song of the same length: seen live, "Got It?" was about to play "Victory Fanfare"
+        self.assertIsNone(music_pick([music_song('a', 'Victory Fanfare', 50, ['Anime your Music'])], {'artist': 'Anime your Music', 'title': 'Got It?', 'durationMs': 50000}))
+
+    def test_a_title_in_another_script_by_the_artist(self):
+        song = {'artist': 'Kenshi Yonezu', 'title': 'Lemon', 'durationMs': 255000}
+        self.assertEqual(music_pick([music_song('a', 'レモン', 256, ['Kenshi Yonezu'])], song), 'a')
+        self.assertIsNone(music_pick([music_song('a', 'レモン', 256, ['Someone Else'])], song))
+
+    def test_only_the_artists_whole_name_counts(self):
+        tyler = {'artist': 'Tyler, The Creator', 'title': 'See You Again', 'durationMs': 180000}
+        self.assertTrue(fetch.by_artist(['Tyler, The Creator'], tyler))
+        self.assertTrue(fetch.by_artist(['Daft Punk - Topic'], SONG))
+        self.assertTrue(fetch.by_artist(['Pharrell Williams'], SONG))
+        self.assertFalse(fetch.by_artist(['Bonnie Tyler'], tyler))
+        self.assertFalse(fetch.by_artist(['Daft Punk Lyrics HD'], SONG))
+
+    def test_the_album_settles_which_recording(self):
+        song = {**SONG, 'album': 'Random Access Memories'}
+        found = [music_song('a', 'Get Lucky', 248, ['Daft Punk'], 'Get Lucky (Remixes)'), music_song('b', 'Get Lucky', 249, ['Daft Punk'], 'Random Access Memories')]
+        self.assertEqual(music_pick(found, song), 'b')
+        self.assertEqual(music_pick(found, SONG), 'a', 'without an album, the first')
 
 
 MARIO = {'artist': 'Arcade Player', 'title': "Let's Go Lightly (Mario Party)", 'durationMs': 89000}
@@ -98,6 +149,13 @@ class Names(unittest.TestCase):
             {'title': "Mario Party 1 OST - Let's Go Lightly", 'duration': 90, 'url': 'https://soundcloud.com/a/right'},
         ]
         self.assertEqual(fetch.pick_listed(entries, MARIO)['url'], 'https://soundcloud.com/a/right')
+
+    def test_the_artists_own_upload_goes_first(self):
+        entries = [
+            {'title': "Let's Go Lightly", 'duration': 89, 'url': 'https://www.youtube.com/watch?v=aaaaaaaaaaa', 'channel': 'Someone'},
+            {'title': "Let's Go Lightly", 'duration': 89, 'url': 'https://www.youtube.com/watch?v=bbbbbbbbbbb', 'channel': 'Arcade Player - Topic'},
+        ]
+        self.assertEqual(fetch.pick_listed(entries, MARIO)['url'][-1], 'b')
 
 
 class Candidates(unittest.TestCase):

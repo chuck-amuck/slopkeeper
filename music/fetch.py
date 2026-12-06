@@ -1,7 +1,8 @@
 # Finds a song on YouTube Music, YouTube or SoundCloud and downloads its audio, or reads what a pasted link is.
 # Reads one JSON request on stdin and writes one JSON answer on stdout:
-#   {"title", "artist", "durationMs", "dir"}  a song from Spotify, matched by name and length, then downloaded
-#   {"title", "artist", "durationMs", "match": true}
+#   {"title", "artist", "durationMs", "album", "dir"}
+#                                             a song from Spotify, matched by name, artist, album (if known) and length, then downloaded
+#   {"title", "artist", "durationMs", "album", "match": true}
 #                                             where such a song would come from, without downloading it, or `missing`
 #   {"url", "dir"}                           a YouTube or SoundCloud link, downloaded
 #   {"url", "info": true, "count", "shuffle"} what a link is, without downloading it: a song, or up to `count` songs of a YouTube
@@ -23,8 +24,14 @@ from urllib.parse import quote, urlparse
 SLACK = 5
 # Longer than this is a mix or an album, not a song
 LONGEST = 20 * 60
-# How many of YouTube Music's results that aren't another version are weighed, as it lists the official recording first
+# How many of YouTube Music's page results that aren't another version are opened for their length, as it lists the
+# official recording first
 LOOKED_UP = 2
+# How many of its API's results are weighed, since those come with their artist, album and length
+WEIGHED = 5
+# With the artist and the name both right, an album version can run this much longer or shorter than Spotify's
+LOOSE_SLACK = 10
+LOOSE_SHARE = 0.06
 # How long its API may take to answer before the song is found from its page instead
 MUSIC_API_WAIT_S = 5
 # yt-dlp's errors for a video no client can get, which aren't asked again with the usual clients
@@ -102,12 +109,15 @@ def names_song(found, wanted):
 
 
 def fitting(entries, song):
-    """The search results of the right length that name the song and aren't another version, in order"""
-    return [
+    """The search results of the right length that name the song and aren't another version, the artist's own uploads
+    (their channel, or its "- Topic" one) first"""
+    passed = [
         e
         for e in entries
         if close_enough(e.get('duration'), song['durationMs']) and names_song(e.get('title'), song['title']) and not other_version(e.get('title'), song['title'])
     ]
+    # Sorting keeps the order within each
+    return sorted(passed, key=lambda e: not by_artist([e.get('channel'), e.get('uploader')], song))
 
 
 def pick_listed(entries, song):
@@ -145,18 +155,43 @@ def music_songs(words):
         return None
 
 
+def by_artist(names, song):
+    """Whether any of a result's artist names is one of the song's, whole, as Daft Punk, DaftPunkVEVO and "Daft Punk -
+    Topic" are. The bot joins a song's artists with commas, so each is tried, and so is all of it, for a name like
+    "Tyler, The Creator"; never part of a name, as a tribute band or a lyrics channel has the artist's name in it"""
+    wanted = {plain_name(a) for a in [song['artist'], *song['artist'].split(',')]} - {''}
+    return any(plain_name(name or '') in wanted for name in names)
+
+
+def weigh(e, song, rank):
+    """How well one of YouTube Music's songs fits a Spotify song, or None when it doesn't: by artist, name, album and length"""
+    seconds = e.get('duration_seconds')
+    if not e.get('videoId') or not e.get('title') or not seconds or other_version(e['title'], song['title']):
+        return None
+    artist = by_artist([a.get('name') for a in e.get('artists') or []], song)
+    name = names_song(e['title'], song['title'])
+    album = bool(song.get('album')) and names_song((e.get('album') or {}).get('name'), song['album'])
+    off = abs(seconds - song['durationMs'] / 1000)
+    loose = max(LOOSE_SLACK, LOOSE_SHARE * song['durationMs'] / 1000)
+    # A title in another script can't be checked against a name in Latin letters (Japanese songs are often listed both
+    # ways), so the artist at the right length is taken for it
+    if not name and artist and off <= SLACK and re.search(r'[^\W\d_a-z]', ''.join(words_in(e['title']))):
+        return 4 - off / SLACK - 0.1 * rank
+    # Otherwise the name, always: an artist's other song of the same length is still another song. With the artist too, an
+    # album version's length; without, another artist's recording at the right length
+    if not name or off > (loose if artist else SLACK):
+        return None
+    return 4 * artist + 3 * name + 2 * album - off / SLACK - 0.1 * rank
+
+
 def from_music(found, song):
-    """The first of YouTube Music's songs that's the right length, of the first few that aren't another version"""
-    looked = 0
-    for e in found:
-        if not e.get('videoId') or not e.get('title') or other_version(e['title'], song['title']):
-            continue
-        looked += 1
-        if looked > LOOKED_UP:
-            break
-        if close_enough(e.get('duration_seconds'), song['durationMs']):
-            return f"https://music.youtube.com/watch?v={e['videoId']}"
-    return None
+    """The YouTube Music song that best fits, of its first few that aren't another version"""
+    weighed = [e for e in found if e.get('videoId') and e.get('title') and not other_version(e['title'], song['title'])][:WEIGHED]
+    scored = [(score, e) for rank, e in enumerate(weighed) if (score := weigh(e, song, rank)) is not None]
+    if not scored:
+        return None
+    best = max(scored, key=lambda pair: pair[0])[1]
+    return f"https://music.youtube.com/watch?v={best['videoId']}"
 
 
 def search_words(song):

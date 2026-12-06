@@ -72,6 +72,7 @@ const fetched: string[] = [];
 const youtube = new Map<string, 'missing' | 'fail' | Promise<void>>();
 // Songs looked up as they're added: found, unless `matches` says one is missing, fails, or waits until the test lets it go on
 const matchAsked: string[] = [];
+const matchAlbums: (string | undefined)[] = [];
 const matches = new Map<string, 'missing' | 'fail' | Promise<void>>();
 // YouTube Music's mixes, for Autoplay: each video's lists itself and four others, unless `mixes` gives its own. A test can hold them all
 interface MixSong {
@@ -127,8 +128,9 @@ mock.method(globalThis, 'fetch', async (url: string, init: RequestInit = {}) => 
     return Response.json({ file, source: 'youtube', url: body.uri ? watch(`yt${body.uri.slice(-9)}`) : body.url });
   }
   if (where === '/match') {
-    const { uri } = JSON.parse(init.body as string) as { uri: string };
+    const { uri, album } = JSON.parse(init.body as string) as { uri: string; album?: string };
     matchAsked.push(uri);
+    matchAlbums.push(album);
     let how = matches.get(uri);
     // Held, it answers whatever the test says by the time it lets it go
     if (how instanceof Promise) {
@@ -241,6 +243,7 @@ beforeEach(() => {
   played.length = 0;
   youtube.clear();
   matchAsked.length = 0;
+  matchAlbums.length = 0;
   matches.clear();
   unseen.clear();
   covers.clear();
@@ -623,6 +626,7 @@ test('songs added that can’t be found are taken out before their turn, and sai
   addTracks(id, [1, 2, 3, 4, 5].map((n) => song(n)), 'u1', false, 'from Road Trip');
   await lookedUp(5);
   assert.deepEqual(matchAsked, [1, 2, 3, 4, 5].map((n) => song(n).uri), 'from the front of the queue');
+  assert.ok(matchAlbums.every((album) => album === 'Album'), 'with their album, to tell recordings apart');
   assert.deepEqual(titles(id), ['Song 1', 'Song 3', 'Song 5']);
   const line = '2 of 5 songs from Road Trip aren’t on YouTube or SoundCloud, so they were taken out of the queue';
   assert.equal(recentActivity(id, 1)[0]!.action, line);

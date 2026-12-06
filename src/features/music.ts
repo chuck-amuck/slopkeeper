@@ -451,7 +451,7 @@ export async function checkAdded(guildId: string, ids: number[], who: string, fr
   const lookUp = async (row: QueueRow) => {
     let answer: Awaited<ReturnType<typeof askYoutube>>;
     try {
-      answer = await askYoutube('/match', { uri: row.uri, title: row.title, artist: row.artist, durationMs: row.duration_ms });
+      answer = await askYoutube('/match', spotifySong(row));
     } catch {
       // Not known either way, so it waits for its turn to play
       return;
@@ -507,6 +507,9 @@ export async function askYoutube(where: '/fetch' | '/match' | '/lookup' | '/simi
   return answer;
 }
 
+/** What the music container finds a Spotify song by: its name, artists, length and, when known, album */
+const spotifySong = (row: QueueRow) => ({ uri: row.uri, title: row.title, artist: row.artist, durationMs: row.duration_ms, album: row.album });
+
 /** The music container answered, but couldn't get the song: YouTube turning one down, say, rather than the container being down */
 class TurnedDown extends Error {}
 
@@ -516,7 +519,7 @@ async function fetchAudio(row: QueueRow, trace?: perf.Trace, retried = false): P
   const uploaded = uploadedName(row.uri);
   if (uploaded) return existsSync(fileOf(uploaded)) ? { file: fileOf(uploaded), source: 'file', url: null } : { missing: 'The uploaded file is gone.' };
   const asked = performance.now();
-  const answer = await askYoutube('/fetch', row.uri.startsWith('spotify:') ? { uri: row.uri, title: row.title, artist: row.artist, durationMs: row.duration_ms } : { url: row.uri }, trace);
+  const answer = await askYoutube('/fetch', row.uri.startsWith('spotify:') ? spotifySong(row) : { url: row.uri }, trace);
   // The music container says when it had the song already
   if (answer.missing) return { missing: answer.missing };
   const kept = answer.kept === true;

@@ -142,7 +142,9 @@ export function createBridge(options = {}) {
     if (!youtube.state.ready) return json(res, 503, { error: youtube.state.message || 'yt-dlp isn’t ready' });
     const asked = performance.now();
     try {
-      const spotifySong = { uri: body.uri, title: body.title, artist: body.artist, durationMs: body.durationMs };
+      // The album helps tell recordings apart, when the bot knows it
+      const album = typeof body.album === 'string' ? body.album.slice(0, 300) : '';
+      const spotifySong = { uri: body.uri, title: body.title, artist: body.artist, durationMs: body.durationMs, album };
       const answer =
         route === 'POST /match'
           ? await youtube.match(spotifySong)
