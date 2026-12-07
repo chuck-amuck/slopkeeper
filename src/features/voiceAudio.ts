@@ -12,7 +12,6 @@ import {
 } from '@discordjs/voice';
 import type { Guild, VoiceBasedChannel } from 'discord.js';
 import { existsSync, writeFileSync } from 'node:fs';
-import OpusScript from 'opusscript';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { feeds } from '../changes.ts';
@@ -22,7 +21,8 @@ import * as perf from '../perf.ts';
 import { setting } from '../settings.ts';
 import type { DiscordSound } from '../discordSounds.ts';
 import { humansIn } from '../util.ts';
-import { Burst, type Heard, LevelGate, frameDb, heardAs } from '../talkLevel.ts';
+import { Burst, type Heard, LevelGate, heardAs } from '../talkLevel.ts';
+import { TalkDecoder } from '../talkDecoder.ts';
 import { Talking } from '../talking.ts';
 import { destroy, join, setListening, voiceProblem } from '../voiceJoin.ts';
 import { type Sound, VOLUME, findSound, recordPlay, soundGain } from './soundLibrary.ts';
@@ -62,12 +62,34 @@ interface GuildAudio {
 /** Server id → its audio; the bot can be in a voice channel in every server at once */
 export const audio = new Map<string, GuildAudio>();
 
+/** Decodes people's audio to measure how loud they are, away from the encoder everything plays through */
+export const talkDecoder = new TalkDecoder();
+
+let restarting = false;
+
+/**
+ * Everything plays through an Opus encoder in WebAssembly (opusscript), and once its memory is broken nothing can play
+ * until the bot starts over. So it does: it shuts down as it would for a redeploy, saving what's playing, and Docker
+ * starts it again. Returns whether `err` was that
+ */
+export function restartIfAudioBroke(err: unknown): boolean {
+  const broke = err instanceof WebAssembly.RuntimeError || (err instanceof Error && err.name === 'RuntimeError');
+  if (!broke || restarting) return broke;
+  restarting = true;
+  console.error('The audio encoder broke, so the bot is restarting to get it back:', (err as Error).message);
+  process.kill(process.pid, 'SIGTERM');
+  return true;
+}
+
 export function audioFor(guildId: string): GuildAudio {
   const existing = audio.get(guildId);
   if (existing) return existing;
   const player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Stop } });
   const a: GuildAudio = { player };
-  player.on('error', (err) => console.error('Audio player error:', err.message));
+  player.on('error', (err) => {
+    console.error('Audio player error:', err.message);
+    restartIfAudioBroke(err);
+  });
   player.on(AudioPlayerStatus.Idle, () => leaveWhenIdle(guildId, a));
   audio.set(guildId, a);
   return a;
@@ -165,12 +187,22 @@ function measure(a: GuildAudio, connection: VoiceConnection, guild: Guild, userI
     return;
   }
   const talking = a.talking;
-  const stream = connection.receiver.subscribe(userId, { end: { behavior: EndBehaviorType.AfterSilence, duration: MEASURE_END_MS } });
-  const decoder = new OpusScript(48_000, 2);
   const gate = new LevelGate(heard, (on) => (on ? talking.start(userId) : talking.end(userId)));
   const burst = new Burst();
   let counted = false;
   let done = false;
+  const decoding = talkDecoder.open(
+    (db) => {
+      if (done) return;
+      burst.add(db);
+      gate.frame(db);
+      counted ||= gate.talking;
+    },
+    () => stop(),
+  );
+  // While the decoder keeps breaking, any sound from them counts, as it does without measuring
+  if (!decoding) return talking.start(userId);
+  const stream = connection.receiver.subscribe(userId, { end: { behavior: EndBehaviorType.AfterSilence, duration: MEASURE_END_MS } });
   // Discord's silence only starts counting from the first packet
   const nothingCame = setTimeout(() => stop(), MEASURE_END_MS);
   nothingCame.unref();
@@ -180,7 +212,7 @@ function measure(a: GuildAudio, connection: VoiceConnection, guild: Guild, userI
     clearTimeout(nothingCame);
     if (measuring.get(userId)?.stop === stop) measuring.delete(userId);
     stream.destroy();
-    decoder.delete();
+    decoding.close();
     gate.quiet();
     // While the levels are tuned, then it comes out
     if (!burst.empty) console.log(burst.line(counted, heard));
@@ -190,16 +222,7 @@ function measure(a: GuildAudio, connection: VoiceConnection, guild: Guild, userI
     clearTimeout(nothingCame);
     // The setting itself stops the measuring when it changes (talkingChanged)
     if (!a.mixer?.hasMusic || !inVoice(guild, userId)) return stop();
-    let pcm: Buffer;
-    try {
-      pcm = decoder.decode(packet);
-    } catch {
-      return;
-    }
-    const db = frameDb(pcm);
-    burst.add(db);
-    gate.frame(db);
-    counted ||= gate.talking;
+    decoding.decode(packet);
   });
   stream.once('end', stop);
   stream.once('close', stop);
@@ -263,7 +286,12 @@ export function mixInto(guildId: string, add: (mixer: Mixer) => void) {
   a.mixer.setPeopleTalking(a.talking?.on ?? false);
   // Before playing, or the mixer would find nothing to mix and end straight away
   add(a.mixer);
-  a.player.play(createAudioResource(a.mixer, { inputType: StreamType.Raw }));
+  try {
+    a.player.play(createAudioResource(a.mixer, { inputType: StreamType.Raw }));
+  } catch (err) {
+    restartIfAudioBroke(err);
+    throw err;
+  }
 }
 
 /** Plays a sound, or restarts it if it's already playing */

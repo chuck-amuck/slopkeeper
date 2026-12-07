@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createAudioPlayer, getVoiceConnection, VoiceConnectionStatus } from '@discordjs/voice';
 import OpusScript from 'opusscript';
-import { audio, connect, listeningChanged, talkingChanged } from '../src/features/voiceAudio.ts';
+import { audio, connect, listeningChanged, talkDecoder, talkingChanged } from '../src/features/voiceAudio.ts';
 import { setSetting } from '../src/settings.ts';
 import { HOLD_MS, OPEN_MIC_MS, Talking } from '../src/talking.ts';
 import { join } from '../src/voiceJoin.ts';
@@ -169,6 +169,7 @@ test('measured, music drops for talking, not for quiet noise or a click, and onl
     await new Promise((r) => setImmediate(r));
     for (const p of packets) subscribed(id)?.push(p);
     await new Promise((r) => setImmediate(r));
+    await talkDecoder.flush();
   };
 
   connection.receiver.speaking.emit('start', 'a');
