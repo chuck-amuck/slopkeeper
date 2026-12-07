@@ -81,37 +81,3 @@ export class LevelGate {
     this.changed(false);
   }
 }
-
-/**
- * A burst of someone's audio, summed up for the log while the levels are tuned: how long, how loud typically and at its
- * loudest, and whether it counted. Kept as a count of frames at each level, never the audio
- */
-export class Burst {
-  private readonly counts = new Map<number, number>();
-  private frames = 0;
-
-  add(db: number) {
-    const level = Math.round(db);
-    this.counts.set(level, (this.counts.get(level) ?? 0) + 1);
-    this.frames++;
-  }
-
-  /** The level this share of frames are at or under */
-  private at(share: number) {
-    let seen = 0;
-    for (const level of [...this.counts.keys()].sort((a, b) => a - b)) {
-      seen += this.counts.get(level)!;
-      if (seen >= share * this.frames) return level;
-    }
-    return SILENT_DB;
-  }
-
-  /** One line for the log, without saying who */
-  line(counted: boolean, heard: Heard) {
-    return `Talking measured: ${(this.frames / 50).toFixed(1)} s, typically ${this.at(0.5)} dB, loudest tenth ${this.at(0.9)} dB, ${counted ? 'counted' : 'left alone'} at ${heard.db} dB`;
-  }
-
-  get empty() {
-    return this.frames === 0;
-  }
-}

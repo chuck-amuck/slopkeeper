@@ -4,7 +4,7 @@ import { frameDb } from './talkLevel.ts';
 
 // Decodes people's audio for TalkDecoder (talkDecoder.ts), one decoder per person, and sends back only how loud each
 // frame is. A packet can break opusscript's memory without an error, which shows up later as a RuntimeError from
-// WebAssembly; nothing here catches that one, so the worker stops and TalkDecoder starts a fresh one
+// WebAssembly; nothing here recovers from that, so the worker stops and TalkDecoder starts a fresh one
 
 type Message =
   | { type: 'open'; id: number }
@@ -14,7 +14,7 @@ type Message =
 
 const decoders = new Map<number, OpusScript>();
 
-parentPort!.on('message', (m: Message) => {
+function handle(m: Message) {
   if (m.type === 'open') decoders.set(m.id, new OpusScript(48_000, 2));
   else if (m.type === 'close') {
     decoders.get(m.id)?.delete();
@@ -32,5 +32,15 @@ parentPort!.on('message', (m: Message) => {
       return;
     }
     parentPort!.postMessage({ id: m.id, db: frameDb(pcm) });
+  }
+}
+
+parentPort!.on('message', (m: Message) => {
+  try {
+    handle(m);
+  } catch (err) {
+    // Says whose decoder it broke on, which TalkDecoder puts a name to for the log
+    if (err instanceof WebAssembly.RuntimeError) throw new Error(`${err.message} [decoder ${m.id}]`, { cause: err });
+    throw err;
   }
 });

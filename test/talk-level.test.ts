@@ -1,7 +1,7 @@
 import './helpers.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Burst, HEARD, LevelGate, frameDb, heardAs } from '../src/talkLevel.ts';
+import { HEARD, LevelGate, frameDb, heardAs } from '../src/talkLevel.ts';
 
 /** 20 ms of 16-bit stereo PCM of a tone at `db` under full scale */
 function tone(db: number) {
@@ -49,12 +49,4 @@ test('the setting reads as a level, any sound as none, and anything else as the 
   assert.equal(heardAs('loud'), HEARD.loud);
   assert.equal(heardAs('cats'), HEARD.talking);
   assert.equal(heardAs('toString'), HEARD.talking);
-});
-
-test('a burst sums up for the log as levels, never who', () => {
-  const burst = new Burst();
-  assert.equal(burst.empty, true);
-  for (let i = 0; i < 90; i++) burst.add(-30.2);
-  for (let i = 0; i < 10; i++) burst.add(-12);
-  assert.equal(burst.line(true, HEARD.talking), 'Talking measured: 2.0 s, typically -30 dB, loudest tenth -30 dB, counted at -45 dB');
 });

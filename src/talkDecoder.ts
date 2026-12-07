@@ -14,6 +14,9 @@ interface Listener {
   onBroken: () => void;
 }
 
+/** How many closed decodings keep their name, as a decoder can break just as it's closed */
+const NAMES_KEPT = 20;
+
 /**
  * Decodes people's audio in a worker thread, only to measure how loud each frame is. The worker has its own copy of
  * opusscript: a packet it chokes on can break that copy's memory, and when the bot shared one copy with what it plays,
@@ -25,6 +28,8 @@ export class TalkDecoder {
   private nextId = 1;
   private readonly listeners = new Map<number, Listener>();
   private readonly flushes = new Map<number, () => void>();
+  /** Whose audio each decoding is, only to say in the log whose it broke on */
+  private readonly names = new Map<number, string>();
   private breaks: number[] = [];
   private readonly script: URL;
 
@@ -33,12 +38,20 @@ export class TalkDecoder {
     this.script = script;
   }
 
-  /** Starts decoding one person's audio, or returns null while the decoder keeps breaking */
-  open(onDb: (db: number) => void, onBroken: () => void): Decoding | null {
+  /**
+   * Starts decoding one person's audio, or returns null while the decoder keeps breaking. `who` names them in the log
+   * if the decoder breaks
+   */
+  open(onDb: (db: number) => void, onBroken: () => void, who = 'someone'): Decoding | null {
     const worker = this.worker ?? this.start();
     if (!worker) return null;
     const id = this.nextId++;
     this.listeners.set(id, { onDb, onBroken });
+    this.names.set(id, who);
+    for (const old of this.names.keys()) {
+      if (this.names.size - this.listeners.size <= NAMES_KEPT) break;
+      if (!this.listeners.has(old)) this.names.delete(old);
+    }
     this.holdOpen();
     worker.postMessage({ type: 'open', id });
     let closed = false;
@@ -90,7 +103,14 @@ export class TalkDecoder {
     });
     const failed = (why: string) => {
       if (this.worker !== worker) return;
-      console.error(`Talk measuring broke (${why}), so it starts over with a fresh decoder`);
+      // The packet that broke it may have come earlier, from anyone measured since this worker started, so this says
+      // only where it showed: over a few breaks, the same name is a lead
+      const on = /^(.*) \[decoder (\d+)\]$/s.exec(why);
+      const where = on ? ` on ${this.names.get(Number(on[2])) ?? 'someone'}’s audio` : '';
+      const others = [...this.listeners.keys()].filter((id) => id !== Number(on?.[2])).map((id) => this.names.get(id));
+      console.error(
+        `Talk measuring broke (${on ? on[1] : why})${where}${others.length ? `, while also measuring ${others.join(', ')}` : ''}, so it starts over with a fresh decoder`,
+      );
       this.breaks.push(Date.now());
       this.broken(worker);
     };
@@ -106,6 +126,7 @@ export class TalkDecoder {
     this.worker = undefined;
     const listeners = [...this.listeners.values()];
     this.listeners.clear();
+    this.names.clear();
     for (const resolve of this.flushes.values()) resolve();
     this.flushes.clear();
     void worker.terminate();

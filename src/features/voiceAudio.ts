@@ -21,7 +21,7 @@ import * as perf from '../perf.ts';
 import { setting } from '../settings.ts';
 import type { DiscordSound } from '../discordSounds.ts';
 import { humansIn } from '../util.ts';
-import { Burst, type Heard, LevelGate, heardAs } from '../talkLevel.ts';
+import { type Heard, LevelGate, heardAs } from '../talkLevel.ts';
 import { TalkDecoder } from '../talkDecoder.ts';
 import { Talking } from '../talking.ts';
 import { destroy, join, setListening, voiceProblem } from '../voiceJoin.ts';
@@ -188,17 +188,14 @@ function measure(a: GuildAudio, connection: VoiceConnection, guild: Guild, userI
   }
   const talking = a.talking;
   const gate = new LevelGate(heard, (on) => (on ? talking.start(userId) : talking.end(userId)));
-  const burst = new Burst();
-  let counted = false;
   let done = false;
   const decoding = talkDecoder.open(
     (db) => {
-      if (done) return;
-      burst.add(db);
-      gate.frame(db);
-      counted ||= gate.talking;
+      if (!done) gate.frame(db);
     },
     () => stop(),
+    // Only for the log, should their audio break the decoder
+    `${guild.members.cache.get(userId)?.displayName ?? 'someone'} (${userId})`,
   );
   // While the decoder keeps breaking, any sound from them counts, as it does without measuring
   if (!decoding) return talking.start(userId);
@@ -214,8 +211,6 @@ function measure(a: GuildAudio, connection: VoiceConnection, guild: Guild, userI
     stream.destroy();
     decoding.close();
     gate.quiet();
-    // While the levels are tuned, then it comes out
-    if (!burst.empty) console.log(burst.line(counted, heard));
   };
   measuring.set(userId, { stop, quiet: () => gate.quiet() });
   stream.on('data', (packet: Buffer) => {

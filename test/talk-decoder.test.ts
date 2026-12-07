@@ -50,13 +50,17 @@ test('packets that break opusscript break only the worker: the bot can still pla
   const encoder = new OpusScript(48_000, 2, OpusScript.Application.VOIP);
   t.after(() => encoder.delete());
 
-  const breaking = decoder.open(() => {}, () => {})!;
+  const breaking = decoder.open(() => {}, () => {}, 'Ann (1)')!;
   const { promise: othersStopped, resolve } = Promise.withResolvers<void>();
-  decoder.open(() => {}, resolve);
+  decoder.open(() => {}, resolve, 'Bob (2)');
   for (const packet of BREAKING) breaking.decode(packet);
+  // It shows as Ann's decoder is let go
   breaking.close();
   await othersStopped;
-  assert.match(String(errors.mock.calls[0].arguments[0]), /Talk measuring broke \(memory access out of bounds\)/);
+  assert.equal(
+    errors.mock.calls[0].arguments[0],
+    'Talk measuring broke (memory access out of bounds) on Ann (1)’s audio, while also measuring Bob (2), so it starts over with a fresh decoder',
+  );
 
   // Here, where the bot plays from, opusscript still works
   assert.equal(frames(encoder, -20, 3).length, 3);

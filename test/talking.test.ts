@@ -143,7 +143,7 @@ test('measured, music drops for talking, not for quiet noise or a click, and onl
   const guild = {
     id: 'measured-server',
     name: 'Server',
-    members: { me: {} },
+    members: { me: {}, cache: new Map([['a', { displayName: 'Ann' }]]) },
     voiceStates: { cache: new Map([['loop-bot', inVoice(true)], ['a', inVoice(false)], ['b', inVoice(false)]]) },
     voiceAdapterCreator: () => ({ sendPayload: () => true, destroy() {} }),
   };
