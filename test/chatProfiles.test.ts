@@ -52,7 +52,7 @@ test('a profile is checked, and what’s left out is at its default', () => {
   assert.equal(check({ ...fine, name: 'x'.repeat(41) }), 'Keep the name to 40 characters.');
   assert.equal(check({ ...fine, name: 'robot BUTLER' }), 'There’s already a profile called robot BUTLER.');
   assert.equal(check({ ...fine, personality: '!!!' }), 'Describe who the bot is when it answers.');
-  assert.equal(check({ ...fine, personality: 'a'.repeat(1001) }), 'Keep the personality to 1000 characters.');
+  assert.equal(check({ ...fine, personality: 'a'.repeat(1501) }), 'Keep the personality to 1500 characters.');
   assert.equal(check({ ...fine, swearing: 'always' }), 'Pick one of the choices for swearing.');
   assert.equal(check({ ...fine, length: 7 }), 'Pick one of the choices for answer length.');
   assert.equal(check({ ...fine, despises: '???' }), 'Name who it can’t stand, or leave it empty for nobody.');

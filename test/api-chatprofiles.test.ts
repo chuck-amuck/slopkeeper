@@ -42,7 +42,7 @@ test('the profiles are listed with their traits and choices, the Robot butler fi
     ['length', 'opinions', 'swearing', 'roasts'],
   );
   assert.deepEqual(list.traits[2].options[1], ['never', 'Never', 'never swears']);
-  assert.deepEqual([list.most, list.longest], [50, { name: 40, personality: 1000, despises: 200, nickname: 32 }]);
+  assert.deepEqual([list.most, list.longest], [50, { name: 40, personality: 1500, despises: 200, nickname: 32 }]);
   assert.equal(list.profiles[0].nickname, '');
   // Settings has them for the Profile picker
   const { profiles } = await ok(`/guilds/${GUILD}/settings`);

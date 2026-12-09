@@ -35,7 +35,7 @@ if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('chat_p
 export const BUILT_IN_ID = 'butler';
 export const MOST_PROFILES = 50;
 export const LONGEST_NAME = 40;
-export const LONGEST_PERSONALITY = 1000;
+export const LONGEST_PERSONALITY = 1500;
 /** Discord's longest nickname */
 export const LONGEST_NICKNAME = 32;
 export const LONGEST_DESPISES = 200;
