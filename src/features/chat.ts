@@ -730,7 +730,7 @@ function system(guild: Guild, botName: string, profile: Profile = activeProfile(
       : []),
     ...(searches
       ? [
-          '- For a game’s strategy, builds, guides, tips, walkthroughs, mods or wiki facts, and for news or anything else that may have changed since what you know (releases, results, events), search the web with web_search rather than answering from memory: games change after what you know. Not for chat, jokes or opinions, nor for the server’s own games, stats, deals, patch notes or people, which the other lookups have. Answer from what you found, in a few sentences or a short list of what fits what they asked, and say briefly if sources disagree. Links to your sources go under your answer by themselves, so don’t write any.',
+          '- For a game’s strategy, builds, guides, tips, walkthroughs, mods or wiki facts, and for news or anything else that may have changed since what you know (releases, results, events), search the web with web_search rather than answering from memory: games change after what you know. Not for chat, jokes or opinions, except one quick search for the latest news when your personality calls for something topical, like a jab at whoever’s in the news this week; nor for the server’s own games, stats, deals, patch notes or people, which the other lookups have. Answer from what you found, in a few sentences or a short list of what fits what they asked, and say briefly if sources disagree. Links to your sources go under your answer by themselves, so don’t write any.',
         ]
       : []),
     '- When someone asks for music, a sound or speech, use the tools rather than saying you will, then say briefly what happened.',
