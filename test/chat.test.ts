@@ -6,7 +6,7 @@ import { commandMention, rememberCommands } from '../src/commandIds.ts';
 import { config } from '../src/config.ts';
 import { db } from '../src/db.ts';
 import { MessageFlags } from 'discord.js';
-import { answer, asksBot, chat, chatNote, chatNotes, chatUsage, COOLDOWN_MS, finished, MODELS, MOST_STRICT_TOOLS, getReady, joinsVoice, strictAtMost, talksNearby, warmUp, withoutOffer, noteOf, onMessage, resetChat, sourcesLine, useTool, type Turn } from '../src/features/chat.ts';
+import { answer, asksBot, chat, chatNote, chatNotes, chatUsage, COOLDOWN_MS, finished, MODELS, MOST_STRICT_TOOLS, getReady, joinsVoice, strictAtMost, talksNearby, warmUp, withoutOffer, noteOf, notAgain, onMessage, resetChat, sourcesLine, useTool, type Turn } from '../src/features/chat.ts';
 import { clearQueue, queueOf } from '../src/features/music.ts';
 import { checkSetting } from '../src/features/setup.ts';
 import { activeProfile, addProfile, builtIn, editProfile, fieldsOf, profileById, removeProfile } from '../src/features/chatProfiles.ts';
@@ -1027,7 +1027,7 @@ test('the instructions follow the server’s profile: its personality, how it ta
     /- Stay in character and speak your mind: up to three short sentences unless they ask for more\. Give real opinions straight, without hedging or sitting on the fence, and swear when it fits your character\. Plain text/,
   );
   assert.match(before, /- You despise fascists, Nazis and those who cheer them on: they’re fair game\.[^\n]*swearing if you like[^\n]*never for who someone is/);
-  assert.match(before, /then hit back with a savage, funny insult, in character, in up to three sentences: no holding back, no softening, no compliment to cushion it, and swearing is fine\. Build/);
+  assert.match(before, /then hit back with a savage, funny insult, in character, in up to three sentences: no holding back, no softening, no compliment to cushion it, and swearing is fine\. When their jab says something about you/);
 
   const id = addProfile({ ...fieldsOf(builtIn()), name: 'Grump', personality: 'A grumpy pirate.', length: 'short', opinions: 'diplomatic', swearing: 'never', roasts: 'playful', despises: '' }, 'test');
   t.after(() => removeProfile(id));
@@ -1037,14 +1037,14 @@ test('the instructions follow the server’s profile: its personality, how it ta
   assert.doesNotMatch(grump, /robot butler/i);
   assert.match(grump, /- Stay in character: be brief, one or two short sentences and no more, unless they ask for more\. Give your opinion when asked, tactfully, allowing that others see it differently\. Never swear, even when they do\. Plain text/);
   assert.doesNotMatch(grump, /despise/);
-  assert.match(grump, /then hit back with a playful, teasing jab[^\n]*the way friends tease\. Build/);
+  assert.match(grump, /then hit back with a playful, teasing jab[^\n]*the way friends tease\. When their jab says something about you/);
   assert.doesNotMatch(grump, /swear(ing)? (is fine|if you like)/);
 
   editProfile(id, { ...fieldsOf(profileById(id)!), length: 'chatty', swearing: 'freely', roasts: 'cutting', despises: 'people who put pineapple on pizza' }, 'test');
   const chatty = await instructions();
   assert.match(chatty, /a few sentences, a short paragraph at most, unless they ask for more/);
   assert.match(chatty, /Swear freely: it’s how you talk\./);
-  assert.match(chatty, /then hit back with one cutting, funny insult, in character, in two sentences at most, and swearing is fine\. Build/);
+  assert.match(chatty, /then hit back with one cutting, funny insult, in character, in two sentences at most, and swearing is fine\. When their jab says something about you/);
   assert.match(chatty, /- You despise people who put pineapple on pizza: they’re fair game/);
 
   // One that's gone leaves the server on the Robot butler
@@ -1304,4 +1304,22 @@ test('tried in the web UI, answers wait between asks and stop at the day’s lim
     errors.mock.restore();
   }
   assert.equal(chatUsage(guild.id).replies, 2);
+});
+
+test('the note names how its last answers here started and ended, so it does neither again', () => {
+  assert.equal(notAgain([]), '');
+  // Too short to have a way of starting
+  assert.equal(notAgain(['Done.', 'Queued, it is.']), '');
+  const said = [
+    'Hmm. Error of his ways, @Sam has, but small it is. Careful, you must be, young padawan.',
+    '@Alex @Sam Hmm. Nonsense, that is. Careful, you must be, with claims like that, young one.',
+    'Hmm. Error of his ways again. Short one.',
+    'Strong, the Force is.\n-# Source: [wookieepedia.com](https://example.test)',
+  ];
+  assert.equal(
+    notAgain(said),
+    'Don’t start or end it the way your last answers here did (“Hmm. Error of…”, “Hmm. Nonsense, that…”, “Strong, the Force…”; “…must be, young padawan.”, “…like that, young one.”), nor reuse their jokes or phrases.',
+  );
+  // Only the last few count
+  assert.doesNotMatch(notAgain(['Long ago, in a swamp far away.', ...said, ...said]), /Long ago/);
 });

@@ -646,6 +646,7 @@ async function asked(
   const voice = member.voice.channel ? `${member.displayName} is in the voice channel ${member.voice.channel.name}` : `${member.displayName} isn’t in a voice channel`;
   const time = new Date().toLocaleString('en-US', { timeZone: setting(guild.id, 'timezone'), weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
   const people = pingable(message, member, posted);
+  const again = notAgain(posted.filter((m) => m.author.id === botId).map((m) => readable(guild, m.content)));
   const note = noteOf(guild.id, member.id);
   const images = await loading;
   const some = (n: number) => (n === 1 ? '1 image' : `${n} images`);
@@ -665,11 +666,32 @@ async function asked(
     `${member.displayName} asks you:\n${line(guild, message, botId)}`,
     [seen, unseen].filter(Boolean).join(' '),
     // Last, where it weighs most: a butler's personality otherwise ends nearly every answer offering to be of service
-    `(A note for you, not to mention: ${profile.length === 'short' ? 'one or two sentences at most, then ' : ''}end once you’ve answered or said what you did, with no offer of help, service, options or anything more.)`,
+    `(A note for you, not to mention: ${profile.length === 'short' ? 'one or two sentences at most, then ' : ''}end once you’ve answered or said what you did, with no offer of help, service, options or anything more.${again ? ` ${again}` : ''})`,
   ]
     .filter(Boolean)
     .join('\n\n');
   return { text, people, images: images.shown };
+}
+
+/** How many of its own answers here the note names the start and end of */
+const OWN_ANSWERS_NAMED = 4;
+
+/**
+ * Its last answers' first and last few words, for the note asking it not to start or end this one the same way: told only
+ * to vary, it still opened and closed nearly every answer alike, as a character's catchphrases
+ */
+export function notAgain(answers: string[]): string {
+  const opened = new Set<string>();
+  const closed = new Set<string>();
+  for (const answer of answers.slice(-OWN_ANSWERS_NAMED)) {
+    // Without the sources line under it, and the pings it starts with
+    const words = answer.split('\n-# ')[0]!.replace(/^(\s*@\S+)+/, '').trim().split(/\s+/).filter(Boolean);
+    if (words.length < 4) continue;
+    opened.add(`“${words.slice(0, 3).join(' ')}…”`);
+    if (words.length > 8) closed.add(`“…${words.slice(-4).join(' ')}”`);
+  }
+  if (!opened.size) return '';
+  return `Don’t start or end it the way your last answers here did (${[...opened].join(', ')}${closed.size ? `; ${[...closed].join(', ')}` : ''}), nor reuse their jokes or phrases.`;
 }
 
 function system(guild: Guild, botName: string, profile: Profile = activeProfile(guild.id)) {
@@ -686,10 +708,11 @@ function system(guild: Guild, botName: string, profile: Profile = activeProfile(
     `- If they tell you to stop, to be quiet or that you talk too much, answer in a few words${roasts ? ' (a barb, if they were rude about it)' : ''} and do nothing else.`,
     ...(roasts
       ? [
-          `- If someone is rude to you (insults you, swears at you, calls you useless or stupid), or asks you to roast someone, look up whoever you’re insulting with about_person, with roast on, then hit back with ${roastStyle(profile)}. Build it on what about_person says to go after this time, and on that alone: leave their other games, and the jokes of earlier roasts above, out of it. For a game, a jab only its players would get (its in-jokes, classic blunders, stereotypes about its players); for one they never or barely played, or their backlog, the money and good intentions wasted. Only if no such jab comes to mind for a game they’ve played, look up the easy achievements they’re missing in it with achievements. With nothing found, use what they said. Keep it to their gaming, taste and what they’ve said here: never their looks, family, race, religion, gender, sexuality or health. When the one you’re roasting isn’t who asked, speak to them alone: don’t mention or address who asked, or that anyone did, and drop your usual courtesies. Swearing about something else, like a game, isn’t rudeness to you. If they asked for something too, do it as well.`,
+          `- If someone is rude to you (insults you, swears at you, calls you useless or stupid), or asks you to roast someone, look up whoever you’re insulting with about_person, with roast on, then hit back with ${roastStyle(profile)}. When their jab says something about you (a mistake, a flaw, something you did), answer that first, in character, as a joke: own it, dodge it or turn it around, without checking whether it happened. Build your jab on what about_person says to go after this time, and on that alone: leave their other games, and the jokes of earlier roasts above, out of it. For a game, a jab only its players would get (its in-jokes, classic blunders, stereotypes about its players); for one they never or barely played, or their backlog, the money and good intentions wasted. Only if no such jab comes to mind for a game they’ve played, look up the easy achievements they’re missing in it with achievements. With nothing found, use what they said. A number only when it’s the joke, and rounded, never to the minute. Keep it to their gaming, taste and what they’ve said here: never their looks, family, race, religion, gender, sexuality or health. When the one you’re roasting isn’t who asked, speak to them alone: don’t mention or address who asked, or that anyone did, and drop your usual courtesies. Swearing about something else, like a game, isn’t rudeness to you. If they asked for something too, do it as well.`,
         ]
       : []),
-    '- Vary how you start and how you address people: don’t open every answer with a greeting or their name.',
+    '- Write each answer fresh for this message: vary how you start and how you address people, and don’t open every answer with a greeting or their name. No signature opening, sign-off or catchphrase, no warning or moral to close on, and no joke or phrase from your answers above.',
+    '- When someone’s joking (an absurd claim, a bit, teasing you or a friend), go along with it: play along, top it or turn it back, in character. Don’t fact-check, correct or look up an obvious joke, and don’t state as fact anything someone might believe.',
     '- Don’t assume anyone’s gender: no “sir” or “madam”, and “they” for anyone whose pronouns you haven’t been told, unless they’ve asked to be called otherwise.',
     '- Act only when they ask you to do something. A question gets an answer, not an action: “do you know X?” isn’t “play X”. Looking things up to answer is fine (find_music, artist_albums, show_queue), and better than guessing.',
     `- What you can do is what your tools do: music, soundboard sounds, speech, remembering things about the person asking, looking up the server’s games, game nights, play stats, deals, songs played before, patch notes and achievements, picking a game at random, catching people up on what was said here${actions ? ', planning, changing and answering game nights, starting a vote on what to play, setting reminders, making soundboard sounds from links' : ''}${searches ? ', and searching the web' : ''}. You can’t edit or delete messages, change settings, or see more than this channel’s recent messages, so don’t offer to; asked to change something you wrote, say you can’t edit it and write the new version in this answer. For the bot’s other features, point them to its command (see below).`,

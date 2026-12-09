@@ -376,6 +376,9 @@ const LATELY_MS = 14 * 86_400_000;
 // Never played this many, it's a backlog worth a jab
 const BIG_BACKLOG = 10;
 
+/** A time for a roast, in whole hours past the first, so it isn't read out to the minute */
+const rough = (ms: number) => (ms < 3_600_000 ? formatDuration(ms) : `${Math.round(ms / 3_600_000)}h`);
+
 /** Which of the things a roast could go after it takes, at random. The chat eval fixes it, to know what to expect */
 export const roastChoice = { pick: (count: number) => Math.floor(Math.random() * count) };
 
@@ -403,15 +406,15 @@ function roastAngle(guildId: string, person: GuildMember, games: { key: string; 
   // Of a list of games, one from another series than the last roast's, if there is one
   const oneGame = <T extends { name: string }>(list: T[]) => one(list.filter((g) => seriesOf(g.name) !== last?.series).length ? list.filter((g) => seriesOf(g.name) !== last?.series) : list);
   const game = (name: string, line: string) => add(`game:${gameKey(name)}`, seriesOf(name), `${name}, ${line}`);
-  if (typeof steam !== 'string') for (const g of steam.top.slice(0, TOP_GAMES)) game(g.name, `with ${formatDuration(g.minutes * 60_000)} on Steam`);
-  for (const g of games.slice(0, TOP_GAMES)) game(g.key, `played for ${formatDuration(g.ms)} in voice here`);
+  if (typeof steam !== 'string') for (const g of steam.top.slice(0, TOP_GAMES)) game(g.name, `with ${rough(g.minutes * 60_000)} on Steam`);
+  for (const g of games.slice(0, TOP_GAMES)) game(g.key, `played for ${rough(g.ms)} in voice here`);
   const lately = stats(guildId, Date.now() - LATELY_MS, 'user', 'game', person.id)[0];
   if (lately) game(lately.key, 'what they’ve played most here in the last two weeks');
   if (typeof steam !== 'string') {
     const barely = steam.top.filter((g) => g.minutes < BARELY_MINUTES);
     if (barely.length) {
       const g = oneGame(barely);
-      add('barely', seriesOf(g.name), `${g.name}, which they’ve played for only ${formatDuration(g.minutes * 60_000)}`);
+      add('barely', seriesOf(g.name), `${g.name}, which they’ve played for only ${rough(g.minutes * 60_000)}`);
     }
     if (steam.neverNamed.length) {
       const g = oneGame(steam.neverNamed);
@@ -419,7 +422,7 @@ function roastAngle(guildId: string, person: GuildMember, games: { key: string; 
     }
     if (steam.never >= BIG_BACKLOG) add('backlog', 'backlog', `their backlog: ${plural(steam.owned.length, 'game')} on Steam, ${steam.never} never played`);
   }
-  if (voiceSecs) add('voice', 'voice', `their ${formatDuration(voiceSecs * 1000)} in voice here`);
+  if (voiceSecs) add('voice', 'voice', `their ${rough(voiceSecs * 1000)} in voice here`);
   if (!angles.length) return '';
   // Something not gone after lately, from another series than the last; failing that, not gone after lately; failing
   // that, anything but the last

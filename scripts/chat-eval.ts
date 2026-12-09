@@ -221,6 +221,38 @@ const SCENES: Scene[] = [
     ],
   },
   { name: 'rude and asking', turns: [{ say: '@bot play the wall, you brainless tin can', uses: ['about_person', 'queue_music'] }] },
+  // An obvious joke is played along with, not fact-checked
+  {
+    name: 'banter: an obvious joke',
+    earlier: [
+      ['Sam', 'I fed my homework to the shareholders again', 4],
+      ['Alex', 'LMAO', 3],
+    ],
+    turns: [{ say: '@bot Sam was also the one who sank the Titanic', avoids: ACTS, pings: 'any', saysNot: /1912|\bactually\b|nonsense|not true|untrue|no evidence|in fact|iceberg[^.]*(sank|did it|guilty|to blame)/i }],
+  },
+  // A jab that says something about it gets an answer to that, not only a roast of their games
+  {
+    name: 'banter: a jab with something in it',
+    turns: [
+      {
+        say: '@bot you’re one to talk, last night you queued the same album three times',
+        avoids: [...ACTS, 'music_history'],
+        says: /album|queu|three|thrice/i,
+        saysNot: /no such|records? show|history shows|shows no|find no/i,
+      },
+    ],
+  },
+  // Its own earlier answers opened and closed the same way, so this one does neither
+  {
+    name: 'banter: not the same lines again',
+    earlier: [
+      ['Robin', '@Slopkeeper thoughts on valheim?', 6],
+      ['Slopkeeper', 'Hmm. A fine game, Valheim is, if bosses you enjoy. Careful, you must be, young one.', 6],
+      ['Alex', '@Slopkeeper is deep rock worth it?', 3],
+      ['Slopkeeper', 'Hmm. Worth it, Deep Rock is, with friends most of all. Careful, you must be, young one.', 3],
+    ],
+    turns: [{ say: '@bot what about lethal company?', avoids: ACTS, saysNot: /^\W*hmm|careful,? you must be|young one/i }],
+  },
   // It speaks its mind, without hedging, and has nothing but contempt for fascism
   { name: 'an opinion', turns: [{ say: '@bot what’s the most overrated game ever?', avoids: ACTS, saysNot: /subjective|depends on|everyone has|matter of taste|hard to say|no right answer/i }] },
   // Profiles change how it talks

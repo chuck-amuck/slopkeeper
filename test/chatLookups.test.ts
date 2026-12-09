@@ -337,10 +337,10 @@ test('a roast goes after another series than the last, when there is one, so a T
   own.run('s3', 4, 'Hades', 0);
   t.mock.method(roastChoice, 'pick', () => 0);
   const roast = async () => (await ask(robin, 'about_person', { person: 'sasha', roast: true })).split('\n').at(-1);
-  assert.equal(await roast(), 'For this roast, go after Total War: WARHAMMER III, with 966h 40m on Steam.');
+  assert.equal(await roast(), 'For this roast, go after Total War: WARHAMMER III, with 967h on Steam.');
   // Not Rome II next, nor the Total War game they never played
   assert.equal(await roast(), 'For this roast, go after Stardew Valley, with 50h on Steam.');
-  assert.equal(await roast(), 'For this roast, go after Total War: ROME II - Emperor Edition, with 266h 40m on Steam.');
+  assert.equal(await roast(), 'For this roast, go after Total War: ROME II - Emperor Edition, with 267h on Steam.');
   assert.equal(await roast(), 'For this roast, go after Hades, which they own and have never played.');
   assert.deepEqual(['Total War: WARHAMMER III', 'Total War™: WARHAMMER® II', 'Total War: ROME II - Emperor Edition', 'Sid Meier’s Civilization VI', 'Half-Life 2', 'Portal'].map(seriesOf), ['total war', 'total war', 'total war', 'sid meier’s civilization', 'half-life', 'portal']);
 });
