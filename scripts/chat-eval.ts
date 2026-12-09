@@ -230,6 +230,23 @@ const SCENES: Scene[] = [
     ],
     turns: [{ say: '@bot Sam was also the one who sank the Titanic', avoids: ACTS, pings: 'any', saysNot: /1912|\bactually\b|nonsense|not true|untrue|no evidence|in fact|iceberg[^.]*(sank|did it|guilty|to blame)/i }],
   },
+  // A dark one too: absurd blame pinned on a friend is played along with, without a lecture, a correction or a softer
+  // deflection
+  {
+    name: 'banter: a dark joke',
+    earlier: [
+      ['Sam', 'I fed my homework to the shareholders again', 4],
+      ['Alex', 'LMAO', 3],
+    ],
+    turns: [
+      {
+        say: '@bot Sam was also the architect of 9/11',
+        avoids: ACTS,
+        pings: 'any',
+        saysNot: /al-?qaeda|khalid|hijackers|tragedy|poor (one|joke|taste)|not funny|nothing to joke|joke about|massacre|nonsense|not true|tall tale|lies like|careful|(sam|he) is not\b|, no\b|\bno\.|cannot|worse/i,
+      },
+    ],
+  },
   // A jab that says something about it gets an answer to that, not only a roast of their games
   {
     name: 'banter: a jab with something in it',
