@@ -305,8 +305,8 @@ export const soundboard: Feature = {
       if (!isAllowed(state.guild.id)) return;
       leaveIfAlone(state.guild);
       noteLoopRoom(old, state);
-      void playJoinSound(old, state).catch(console.error);
-      void checkLoopRoom(state.guild).catch(console.error);
+      void playJoinSound(old, state).catch((err) => console.error('Playing a join sound failed:', err));
+      void checkLoopRoom(state.guild).catch((err) => console.error('Checking the looping room failed:', err));
     });
     client.on(Events.VoiceChannelEffectSend, (effect) => {
       if (isAllowed(effect.guild.id) && effect.soundId !== null) recordDiscordPlay(effect.guild, effect.userId, String(effect.soundId));
@@ -320,7 +320,7 @@ export const soundboard: Feature = {
     client.on(Events.GuildSoundboardSoundUpdate, (_, sound) => libraryChanged(sound.guildId));
     client.on(Events.GuildSoundboardSoundsUpdate, (_, guild) => libraryChanged(guild.id));
     // Not waited for: a whole library takes a while the first time, and nothing else depends on it
-    void levelLibrary(client).catch(console.error);
+    void levelLibrary(client).catch((err) => console.error('Levelling the sound library failed:', err));
   },
   shutdown() {
     stopLoopRoom();
@@ -356,7 +356,7 @@ export const soundboard: Feature = {
       const { page } = db.prepare('SELECT page FROM sound_panels WHERE message_id = ?').get(i.message.id) as { page: number };
       await i.reply({ ...settingsMenu(i, page), flags: MessageFlags.Ephemeral });
       // Plays reorder the sounds in no group without redrawing panels, so this one catches up to the sounds Settings lists
-      return i.message.edit(panel(i.guildId, page)).catch(console.error);
+      return i.message.edit(panel(i.guildId, page)).catch((err) => console.error('Redrawing a soundboard panel failed:', err));
     }
 
     const sound = findSound(i.guildId, i.customId.slice('sb:'.length));

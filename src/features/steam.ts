@@ -129,7 +129,7 @@ const rarityKept = cached(DAY_MS, async (appid: number) => {
  */
 export const achievementRarity = (appid: number) =>
   rarityKept(appid).catch((err: unknown) => {
-    console.error(err);
+    console.error('Reading achievement rarity failed:', err);
     return new Map<string, number>();
   });
 
@@ -256,7 +256,7 @@ export async function linkSteam(userId: string, profile: string) {
   try {
     const games = await refreshUser(userId);
     forgetUnlinked();
-    void ensureAppInfo([...ownedSteamGames(userId).keys()]).catch(console.error);
+    void ensureAppInfo([...ownedSteamGames(userId).keys()]).catch((err) => console.error('Looking up Steam app info failed:', err));
     return { games };
   } catch (err) {
     if (before) db.prepare('UPDATE steam_links SET steam_id = ?, private = ?, refreshed_at = ? WHERE user_id = ?').run(before.steam_id, before.private, before.refreshed_at, userId);
@@ -340,7 +340,7 @@ export async function refreshWishlists() {
   const links = db.prepare('SELECT DISTINCT steam_id FROM steam_links').all() as { steam_id: string }[];
   let visible = 0;
   for (const { steam_id } of links) {
-    const appids = await fetchWishlist(steam_id).catch((err) => (console.error(err), null));
+    const appids = await fetchWishlist(steam_id).catch((err) => (console.error('Reading a Steam wishlist failed:', err), null));
     // One that couldn't be read keeps the games it had
     if (!appids) continue;
     if (appids.length) visible++;
@@ -355,7 +355,7 @@ export async function refreshWishlists() {
 
 export async function refreshAll() {
   const links = db.prepare('SELECT user_id FROM steam_links').all() as { user_id: string }[];
-  for (const { user_id } of links) await refreshUser(user_id).catch(console.error);
+  for (const { user_id } of links) await refreshUser(user_id).catch((err) => console.error('Refreshing a Steam library failed:', err));
   // Warm the category cache so /whatdoweplay rarely has to wait on the store API
   const appids = db.prepare('SELECT DISTINCT appid FROM steam_owned').all() as { appid: number }[];
   await ensureAppInfo(appids.map((r) => r.appid));
@@ -478,7 +478,7 @@ export async function checkSteamStatus(client: Client<true>) {
     setSteamGames(await readStatus(peopleInVoice(client)));
     lastStatus = Date.now();
   } catch (err) {
-    console.error(err);
+    console.error('Checking who’s playing on Steam failed:', err);
     if (Date.now() - lastStatus > STATUS_LASTS_MS) setSteamGames(new Map());
   }
 }
@@ -486,7 +486,7 @@ export async function checkSteamStatus(client: Client<true>) {
 /** For when waiting for the next check would be too late. Carries on without it if Steam can't say */
 export async function checkSteamStatusOf(guildId: string, userIds: string[]) {
   if (!config.steamApiKey || !setting(guildId, 'steamStatus')) return;
-  setSteamGames(await readStatus(userIds).catch((err) => (console.error(err), new Map())), userIds);
+  setSteamGames(await readStatus(userIds).catch((err) => (console.error('Checking who’s playing on Steam failed:', err), new Map())), userIds);
 }
 
 /** Linked members in a joinable Steam lobby right now */
@@ -513,7 +513,7 @@ async function friendsOf(steamId: string) {
     return friends;
   } catch (err) {
     if (!isHidden(err)) {
-      console.error(err);
+      console.error('Reading a Steam friends list failed:', err);
       return null;
     }
     keep(friendLists, FRIENDS_LAST_MS, steamId, { friends: null, at: Date.now() });
@@ -547,7 +547,7 @@ export async function currentPlayers(appid: number) {
   if (known && Date.now() - known.at < PLAYER_COUNT_LASTS_MS) return known.count;
   const count = await steamGet<{ response: { player_count?: number } }>('/ISteamUserStats/GetNumberOfCurrentPlayers/v1/', { appid: String(appid) })
     .then((body) => body.response.player_count ?? null)
-    .catch((err) => (console.error(err), null));
+    .catch((err) => (console.error('Counting a game’s players on Steam failed:', err), null));
   keep(playerCounts, PLAYER_COUNT_LASTS_MS, appid, { count, at: Date.now() });
   return count;
 }

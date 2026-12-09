@@ -120,7 +120,7 @@ export function carryOn(client: Client<true>, now: number) {
     if (s.present.size) continue;
     s.emptySince ??= saved.at;
     const left = setting(s.guildId, 'sessionGraceMin') * 60_000 - (now - s.emptySince);
-    s.endTimer = setTimeout(() => void finish(client, entry.channelId).catch(console.error), Math.max(0, left));
+    s.endTimer = setTimeout(() => void finish(client, entry.channelId).catch((err) => console.error('Ending a voice session failed:', err)), Math.max(0, left));
   }
 }
 
@@ -151,7 +151,7 @@ export function leave(client: Client<true>, channelId: string, userId: string, n
   if (s.present.size === 0) {
     // Grace period so a quick disconnect/reconnect doesn't split the night into two sessions
     s.emptySince = now;
-    s.endTimer = setTimeout(() => void finish(client, channelId).catch(console.error), setting(s.guildId, 'sessionGraceMin') * 60_000);
+    s.endTimer = setTimeout(() => void finish(client, channelId).catch((err) => console.error('Ending a voice session failed:', err)), setting(s.guildId, 'sessionGraceMin') * 60_000);
   }
 }
 

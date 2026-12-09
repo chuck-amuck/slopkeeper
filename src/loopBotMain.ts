@@ -21,7 +21,7 @@ const rooms = new Map<string, LoopRoom>();
 function stayIfAllowed(guild: Guild) {
   if (!allowed.length || allowed.includes(guild.id)) return;
   console.log(`Leaving ${guild.name} (${guild.id}): not in ALLOWED_GUILD_IDS`);
-  void guild.leave().catch(console.error);
+  void guild.leave().catch((err) => console.error('Leaving a server failed:', err));
 }
 
 client.once(Events.ClientReady, (c) => {

@@ -135,7 +135,7 @@ export async function matches(guild: Guild, bundle: Bundle, interested: Map<numb
     for (const title of games) {
       if (seen.has(title)) continue;
       seen.add(title);
-      const facts = await factsFor(title).catch((err) => (console.error(err), null));
+      const facts = await factsFor(title).catch((err) => (console.error('Looking up a bundle’s game failed:', err), null));
       if (!facts?.appid) continue;
       const wanted = interested.get(facts.appid);
       if (wanted) {

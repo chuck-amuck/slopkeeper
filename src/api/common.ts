@@ -217,7 +217,7 @@ export function postingChannel(guild: Guild, id: unknown) {
 }
 
 export const cantPost = (err: unknown) => {
-  console.error(err);
+  console.error('Posting to Discord from the web UI failed:', err);
   throw new Refused(502, 'Discord wouldn’t take the message. Try again in a bit.');
 };
 

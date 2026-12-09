@@ -376,7 +376,7 @@ export async function candidatesFor(guild: Guild, here: string[]) {
 
   const maxMissing = counted.length >= 2 ? 1 : 0;
   // Who's missing a game depends on whether it can be shared, so a family's games have to be known first
-  if (families.length) await ensureAppInfo([...appids]).catch(console.error);
+  if (families.length) await ensureAppInfo([...appids]).catch((err) => console.error('Looking up Steam app info failed:', err));
   const shareable = appInfo();
   const steamCands: { appid: number; missing: string[]; borrowed: string[] }[] = [];
   for (const appid of appids) {
@@ -385,7 +385,7 @@ export async function candidatesFor(guild: Guild, here: string[]) {
     const missing = without.filter((id) => !borrowed.includes(id));
     if (missing.length <= maxMissing) steamCands.push({ appid, missing, borrowed });
   }
-  await ensureAppInfo(steamCands.map((c) => c.appid)).catch(console.error);
+  await ensureAppInfo(steamCands.map((c) => c.appid)).catch((err) => console.error('Looking up Steam app info failed:', err));
 
   const info = appInfo();
   const hidden = new Set((db.prepare('SELECT appid FROM hidden_apps WHERE guild_id = ?').all(guild.id) as { appid: number }[]).map((r) => r.appid));
@@ -604,7 +604,7 @@ export const games: Feature = {
         if (sub === 'want') {
           await i.deferReply();
           const input = i.options.getString('name', true).trim();
-          const wanted = await gameFromSteam(i.guildId, input, i.user.id).catch((err) => (console.error(err), undefined));
+          const wanted = await gameFromSteam(i.guildId, input, i.user.id).catch((err) => (console.error('Finding a game on Steam failed:', err), undefined));
           if (wanted === undefined) return i.editReply('Steam couldn’t be reached just now. Try again in a bit.');
           if (!wanted) return i.editReply({ content: `Couldn’t find **${input}** on Steam. Paste its store link instead.`, allowedMentions: { parse: [] } });
           if (ownersOf(wanted, i.guild).has(i.user.id)) return i.editReply(`You already own **${wanted.name}**.`);

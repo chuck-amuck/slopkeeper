@@ -74,7 +74,7 @@ async function lookUp(title: string): Promise<GameFacts> {
     .sort((a, b) => b[1] - a[1])
     .map(([tag]) => tag)
     .slice(0, KEPT_TAGS);
-  if (!tags.length) tags = await steamTags(match.id).catch((err) => (console.error(err), []));
+  if (!tags.length) tags = await steamTags(match.id).catch((err) => (console.error('Reading a game’s Steam tags failed:', err), []));
   return { appid: match.id, positive: Number(spy.positive) || 0, negative: Number(spy.negative) || 0, tags };
 }
 

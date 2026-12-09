@@ -50,7 +50,7 @@ export async function addGamePing(guild: Guild, req: IncomingMessage) {
   const role = roleId === undefined || roleId === null ? null : guild.roles.cache.get(String(roleId));
   if (role === undefined) throw new Refused(404, 'That role isn’t in this server.');
   const result = await addGameRole(guild, name, role, 'the web UI').catch((err: unknown) => {
-    console.error(err);
+    console.error('Adding a game role from the web UI failed:', err);
     throw new Refused(502, 'Discord wouldn’t make the role. Check that the bot has Manage Roles.');
   });
   if (typeof result === 'string') throw new Refused(409, plain(guild, result));
@@ -401,7 +401,7 @@ export async function addGameFromWeb(guild: Guild, req: IncomingMessage) {
   const input = typeof name === 'string' ? name.trim() : '';
   if (!input || input.length > (input.includes('/') ? 200 : 100)) throw new Refused(400, 'Give a game’s name in 100 characters or fewer, or its Steam store link.');
   const result = await addGame(guild.id, input, by()).catch((err: unknown) => {
-    console.error(err);
+    console.error('Adding a game from the web UI failed:', err);
     throw new Refused(502, 'Steam couldn’t be reached just now. Try again in a bit.');
   });
   if (!result) throw new Refused(404, 'Steam doesn’t know that link.');
@@ -483,7 +483,7 @@ export function needSteam() {
 }
 
 export const steamDown = (err: unknown) => {
-  console.error(err);
+  console.error('Asking Steam from the web UI failed:', err);
   throw new Refused(502, 'Steam couldn’t be reached just now. Try again in a bit.');
 };
 
@@ -664,7 +664,7 @@ export async function gameRoutes({ client, guild, req, res, url, section, rest }
   if (section === 'steam-apps' && rest.length === 1 && req.method === 'GET') {
     const appid = /^\d+$/.test(rest[0]) ? Number(rest[0]) : undefined;
     if (appid === undefined) throw new Refused(404, 'No such game.');
-    const [players, notes] = await Promise.all([currentPlayers(appid), patchNotes(appid).catch((err) => (console.error(err), []))]);
+    const [players, notes] = await Promise.all([currentPlayers(appid), patchNotes(appid).catch((err) => (console.error('Reading patch notes failed:', err), []))]);
     const latest = notes.at(0);
     return { players, patch: latest ? { title: latest.title, url: latest.url, date: latest.date } : null };
   }

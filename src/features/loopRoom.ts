@@ -242,7 +242,7 @@ let loopBotTimer: NodeJS.Timeout | undefined;
 /** Starts the looping room in each server, and keeps the loop bot in step with it */
 export function startLoopRoom(client: Client<true>) {
   botClient = client;
-  for (const guild of servedGuilds(client)) void checkLoopRoom(guild).catch(console.error);
+  for (const guild of servedGuilds(client)) void checkLoopRoom(guild).catch((err) => console.error('Checking the looping room failed:', err));
   if (config.loopBotUrl) {
     console.log(`The looping room plays through the loop bot at ${config.loopBotUrl}`);
     loopBotTimer = setInterval(() => {

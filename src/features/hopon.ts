@@ -50,7 +50,7 @@ async function onVoiceState(client: Client<true>, oldState: VoiceState, newState
   if (roles.length) text = `${roles.map((id) => `<@&${id}>`).join(' ')} ${text}`;
   await sendPost('hopOn', guildId, out, { content: text, allowedMentions: { roles }, components: [buttons(channel)] });
   const doing = games.length ? `playing ${listNames(games)}` : 'in voice';
-  void announceAloud(channel, `${listNames(humans.map((m) => m.displayName))} ${humans.length === 1 ? 'is' : 'are'} ${doing}, hop on`, 'ttsHopOn').catch(console.error);
+  void announceAloud(channel, `${listNames(humans.map((m) => m.displayName))} ${humans.length === 1 ? 'is' : 'are'} ${doing}, hop on`, 'ttsHopOn').catch((err) => console.error('Saying a hop-on ping failed:', err));
 }
 
 /** A link straight into the channel, and a way to say you're coming */
@@ -118,6 +118,6 @@ export const hopOn: Feature = {
     },
   ],
   setup(client) {
-    client.on(Events.VoiceStateUpdate, (o, n) => void onVoiceState(client, o, n).catch(console.error));
+    client.on(Events.VoiceStateUpdate, (o, n) => void onVoiceState(client, o, n).catch((err) => console.error('Hop-on’s voice check failed:', err)));
   },
 };

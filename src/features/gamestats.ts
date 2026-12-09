@@ -458,7 +458,7 @@ export const gameStats: Feature = {
     syncAll(client);
     onSteamChange(() => syncAll(client));
     // Only fires for later reconnects: this listener is added after the first one
-    client.on(Events.ShardReady, () => void resync(client).catch(console.error));
+    client.on(Events.ShardReady, () => void resync(client).catch((err) => console.error('Resyncing play stats after reconnecting failed:', err)));
     client.on(Events.PresenceUpdate, (_old, presence) => {
       if (presence.member && presence.guild && isAllowed(presence.guild.id)) sync(presence.member, Date.now());
     });

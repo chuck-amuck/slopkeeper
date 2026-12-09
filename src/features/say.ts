@@ -1278,7 +1278,7 @@ export const speak: Feature = {
         if (!isLooping(guild.id) || !setting(guild.id, 'loopText')) continue;
         const voiceId = setting(guild.id, 'loopVoice') || setting(guild.id, 'ttsVoice');
         const effect = serverEffect(guild.id, setting(guild.id, 'loopEffect'), voiceId);
-        if (effect?.id === effectId && soundKey(serverVoice(guild.id, voiceId)) === voiceKey) void refreshLoopRoom(guild).catch(console.error);
+        if (effect?.id === effectId && soundKey(serverVoice(guild.id, voiceId)) === voiceKey) void refreshLoopRoom(guild).catch((err) => console.error('Refreshing the looping room failed:', err));
       }
     });
     setLoopSpeaker(speakToFile, (guild, voiceId, effectId) => {
@@ -1286,6 +1286,6 @@ export const speak: Feature = {
       const effect = serverEffect(guild.id, effectId, voiceId);
       return [voice, effect?.id ?? null, effect && effectGain(voice, effect)];
     });
-    client.on(Events.MessageCreate, (message) => void readMessage(message).catch(console.error));
+    client.on(Events.MessageCreate, (message) => void readMessage(message).catch((err) => console.error('Reading a message aloud failed:', err)));
   },
 };

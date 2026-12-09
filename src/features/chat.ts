@@ -1462,7 +1462,7 @@ export async function onMessage(message: Message, client: Client<true>) {
   if ('refused' in claim) {
     if (toldOut.get(guild.id) === today(guild.id)) return;
     toldOut.set(guild.id, today(guild.id));
-    await message.reply({ content: 'That’s all the answers I have in me today. Ask me again tomorrow.', allowedMentions: { parse: [], repliedUser: false } }).catch(console.error);
+    await message.reply({ content: 'That’s all the answers I have in me today. Ask me again tomorrow.', allowedMentions: { parse: [], repliedUser: false } }).catch((err) => console.error('Saying chat is out of answers failed:', err));
     return;
   }
   const { model } = claim;
@@ -1492,7 +1492,7 @@ export async function onMessage(message: Message, client: Client<true>) {
   const post = () =>
     message
       .reply({ content, allowedMentions: { parse: [], users, repliedUser: false }, ...(tail ? { flags: MessageFlags.SuppressEmbeds } : {}) })
-      .catch(console.error);
+      .catch((err) => console.error('Sending a chat answer failed:', err));
   // A ping only works in text, so with voice only an answer that pings someone is posted too
   const posted = voice !== 'only' || users.length > 0;
   if (posted) await post();
@@ -1535,7 +1535,7 @@ export const chat: Feature = {
   setup(client) {
     moveSayAloud();
     moveChatPersonality();
-    client.on(Events.MessageCreate, (message) => void onMessage(message, client).catch(console.error));
+    client.on(Events.MessageCreate, (message) => void onMessage(message, client).catch((err) => console.error('Answering a chat message failed:', err)));
     every('Chat reminders', CHECK_EVERY, () => sendDue(client), { now: true });
     setTimeout(() => void warmUp(servedGuilds(client)), WARM_UP_AFTER_MS).unref();
     // People getting going, in voice or in a channel, may ask soon. A question gets the tools ready by itself

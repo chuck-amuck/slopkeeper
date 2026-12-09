@@ -45,7 +45,7 @@ async function join(guild: Guild, isNew: boolean) {
 
 client.once(Events.ClientReady, async (c) => {
   markStarted();
-  await Promise.all(c.guilds.cache.map((guild) => join(guild, false).catch(console.error)));
+  await Promise.all(c.guilds.cache.map((guild) => join(guild, false).catch((err) => console.error('Setting up a server failed:', err))));
   // One feature failing to start leaves the rest working
   for (const feature of startOrder) await Promise.resolve(feature.setup?.(c)).catch((err) => console.error(`Starting ${feature.title ?? feature.componentPrefix ?? 'a feature'} failed:`, err));
   const count = servedGuilds(c).length;
@@ -54,7 +54,7 @@ client.once(Events.ClientReady, async (c) => {
 
 client.on(Events.GuildCreate, (guild) => {
   console.log(`Added to ${guild.name} (${guild.id})`);
-  void join(guild, true).catch(console.error);
+  void join(guild, true).catch((err) => console.error('Setting up a new server failed:', err));
 });
 
 client.on(Events.GuildDelete, (guild) => console.log(`No longer in ${guild.name} (${guild.id})`));

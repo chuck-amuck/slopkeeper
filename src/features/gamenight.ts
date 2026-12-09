@@ -246,7 +246,7 @@ async function addNight(guild: Guild, fields: NewNight) {
     eventId = await createEvent(guild, fields);
     if (!eventId) eventNote = 'No Discord event was made: my role needs the **Create Events** permission.';
   } catch (err) {
-    console.error(err);
+    console.error('Making a game night’s Discord event failed:', err);
     eventNote = 'Making the Discord event failed, so there’s just this post.';
   }
   const { lastInsertRowid } = db
@@ -376,7 +376,7 @@ async function advance(client: Client<true>, guild: Guild, night: Night, now: nu
       const room = night.voice_channel_id ? guild.channels.cache.get(night.voice_channel_id) : undefined;
       if (room?.isVoiceBased()) {
         const minutes = Math.max(1, Math.round((night.starts_at - now) / 60_000));
-        void announceAloud(room, `${night.game} night starts in ${plural(minutes, 'minute')}`, 'ttsNightReminders').catch(console.error);
+        void announceAloud(room, `${night.game} night starts in ${plural(minutes, 'minute')}`, 'ttsNightReminders').catch((err) => console.error('Saying a game night reminder failed:', err));
       }
     }
   }

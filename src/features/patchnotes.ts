@@ -46,7 +46,7 @@ async function discover(guildId: string) {
   const seen = db.prepare('SELECT 1 FROM patch_posts WHERE guild_id = ? AND appid = ? LIMIT 1');
   const add = db.prepare('INSERT OR IGNORE INTO patch_posts (guild_id, gid, appid, game, title, url, date, text, posted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
   for (const [appid, game] of playedApps(guildId)) {
-    const notes = await readPatchNotes(appid).catch((err) => (console.error(err), []));
+    const notes = await readPatchNotes(appid).catch((err) => (console.error('Reading patch notes failed:', err), []));
     const first = !seen.get(guildId, appid);
     for (const note of notes) add.run(guildId, note.gid, appid, game, note.title, note.url, note.date, note.text, first || note.date < Date.now() - NEWS_FOR_MS ? 1 : 0);
   }

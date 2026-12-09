@@ -101,7 +101,7 @@ export function leaveWhenIdle(guildId: string, a: GuildAudio) {
     getVoiceConnection(guildId)?.destroy();
     // Being free again might mean it's wanted in the looping room
     const guild = botClient?.guilds.cache.get(guildId);
-    if (guild) void checkLoopRoom(guild).catch(console.error);
+    if (guild) void checkLoopRoom(guild).catch((err) => console.error('Checking the looping room failed:', err));
   }, IDLE_LEAVE_MS).unref();
 }
 

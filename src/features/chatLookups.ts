@@ -650,7 +650,7 @@ async function deals(asker: GuildMember, kind: string, gameSaid: string, personS
   }
   if (kind === 'free_games') {
     const all = await reviewGiveaways(guild).catch((err) => {
-      console.error(err);
+      console.error('Reviewing free games for chat failed:', err);
       throw new Refused(502, 'The free game list couldn’t be read just now.');
     });
     const shown = all.filter((g) => g.show);
@@ -713,7 +713,7 @@ async function patchNotes(guild: Guild, said: string) {
   if (typeof hit === 'string') return hit;
   if (hit.appid === null) return `${hit.name} isn’t on Steam, so there are no patch notes to read.`;
   // Steam's, as what the patch notes feature kept stops when a game is no longer played. Those stand in if Steam is down
-  const fromSteam = await patchNotesAtLength(hit.appid).catch((err) => (console.error(err), null));
+  const fromSteam = await patchNotesAtLength(hit.appid).catch((err) => (console.error('Reading patch notes for chat failed:', err), null));
   const notes = (
     fromSteam ??
     (db.prepare('SELECT title, url, date, text FROM patch_posts WHERE guild_id = ? AND appid = ? ORDER BY date DESC LIMIT 3').all(guild.id, hit.appid) as {

@@ -179,7 +179,7 @@ export async function priceCheck(appid: number, country: string) {
   // Both at once, and no pause after, as someone is waiting on the answer
   const [steam, stores] = await Promise.all([
     fetchPrices([appid], country),
-    config.itadKey ? fetchStorePrices([appid], country, false).catch((err) => (console.error(err), null)) : null,
+    config.itadKey ? fetchStorePrices([appid], country, false).catch((err) => (console.error('Checking other stores’ prices failed:', err), null)) : null,
   ]);
   return { steam: steam.get(appid) ?? null, store: stores?.get(appid) ?? null };
 }
@@ -270,7 +270,7 @@ async function loadFrom<T>(
     const found = refused.has(country)
       ? null
       : await ask(chunk, country).catch((err: Error) => {
-          console.error(err);
+          console.error('Asking for prices failed:', err);
           if (/unknown country|unsupported region/i.test(err.message)) refused.add(country);
           return null;
         });
@@ -289,7 +289,7 @@ async function loadPrices(appids: number[], country: string, prices: Prices, oth
   const missing = appids.filter((appid) => !prices.steam.has(key(appid)));
   for (let idx = 0; idx < missing.length; idx += PRICE_BATCH) {
     const chunk = missing.slice(idx, idx + PRICE_BATCH);
-    const found = await fetchPrices(chunk, country).catch((err) => (console.error(err), null));
+    const found = await fetchPrices(chunk, country).catch((err) => (console.error('Checking Steam prices failed:', err), null));
     for (const appid of chunk) prices.steam.set(key(appid), found ? (found.get(appid) ?? null) : undefined);
     if (found) for (const appid of chunk) fetched.add(appid);
     await sleep(pauses.steamMs);
@@ -361,7 +361,7 @@ async function playedHere(guild: Guild) {
   const recent = new Map(stats(guild.id, Date.now() - PLAYED_DAYS * 86_400_000, 'none', 'game').map((g) => [g.key, g.ms]));
   const played: { name: string; appid: number; ms: number; people: string[] }[] = [];
   for (const { key } of stats(guild.id, 0, 'none', 'game')) {
-    const appid = (await factsFor(key).catch((err) => (console.error(err), null)))?.appid;
+    const appid = (await factsFor(key).catch((err) => (console.error('Looking up a played game failed:', err), null)))?.appid;
     if (!appid) continue;
     played.push({ name: key, appid, ms: recent.get(key) ?? 0, people: stats(guild.id, 0, 'game', 'user_id', undefined, key).map((p) => p.key) });
   }
@@ -473,7 +473,7 @@ export function playedTogether(appid: number, info = appInfo()) {
  * name. One Steam couldn't be asked about waits, so it can go out once it has been
  */
 export async function forPlayingTogether<T extends { appid: number; wanted: string[] }>(games: T[]) {
-  await ensureAppInfo(games.map((g) => g.appid)).catch(console.error);
+  await ensureAppInfo(games.map((g) => g.appid)).catch((err) => console.error('Looking up Steam app info failed:', err));
   const info = appInfo();
   return games.filter((g) => g.wanted.length || playedTogether(g.appid, info));
 }
@@ -525,7 +525,7 @@ export async function onSale(guild: Guild): Promise<Sale[]> {
   // Wishlisted games have no name until Steam's asked about them, so they'd show as "App 892970"
   const info = appInfo();
   const unnamed = found.filter((g) => !g.name && !info.has(g.appid)).map((g) => g.appid);
-  if (unnamed.length) await ensureAppInfo(unnamed).catch(console.error);
+  if (unnamed.length) await ensureAppInfo(unnamed).catch((err) => console.error('Looking up Steam app info failed:', err));
   return found;
 }
 
@@ -646,7 +646,7 @@ async function checkGuild(client: Client<true>, guild: Guild, prices: Prices, po
   if (!post || !due.length) return missing < games.length || !games.length;
 
   // Wishlisted games only have a name once they're asked about
-  await ensureAppInfo(due.map((g) => g.appid)).catch(console.error);
+  await ensureAppInfo(due.map((g) => g.appid)).catch((err) => console.error('Looking up Steam app info failed:', err));
   const info = appInfo();
   const lines: string[] = [];
   for (const g of due.slice(0, POSTED_GAMES)) lines.push(saleLine(g, saleName(g, info), priceHistory(g, prices.stores.get(`${country}:${g.appid}`))));
