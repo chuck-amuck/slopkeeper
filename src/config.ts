@@ -24,6 +24,8 @@ export const config = {
   // One price check covers every server, so this isn't a per-server setting
   saleCheckHours: Number(process.env.SALE_CHECK_HOURS || 6),
   dataDir: process.env.DATA_DIR ?? './data',
+  // Where a full backup goes each day, as a folder on another disk. Unset keeps only copies of the database, in dataDir
+  backupDir: process.env.BACKUP_DIR || null,
   // Turns on the management API that the web UI uses. Only for other containers: never publish its port
   apiToken: process.env.API_TOKEN || null,
   apiPort: Number(process.env.API_PORT || 8787),

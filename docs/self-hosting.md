@@ -25,7 +25,9 @@ The host runs the bot and keeps its tokens; each server's admin then adds it and
 
 Local dev (Node 24+): `npm install && npm run dev`. `npm run typecheck` runs tsc, and `npm test` runs the tests (the audio ones need ffmpeg and are skipped without it). GitHub Actions runs them on every push, with the same static ffmpeg as the image, and each image is only built once its own checks pass.
 
-Data (SQLite DB and uploaded sounds) lives in the `slopkeeper-data` volume at `/data`, with each server's sounds in `sounds/<server id>/`, and the first version of any trimmed sound in `originals/` inside that. The bot copies its database to `backups/` in that volume once a day and keeps the last 7 copies, leaving out the [performance numbers](api.md#performance-numbers). Those guard against a bad update or a damaged database, not against losing the disk, and they don't include sounds, so back the volume up elsewhere too.
+Data (SQLite DB and uploaded sounds) lives in the `slopkeeper-data` volume at `/data`, with each server's sounds in `sounds/<server id>/`, and the first version of any trimmed sound in `originals/` inside that. The bot copies its database to `backups/` in that volume once a day and keeps the last 7 copies, leaving out the [performance numbers](api.md#performance-numbers). Those guard against a bad update or a damaged database, not against losing the disk, and they don't include sounds. For a full backup, mount a folder from another disk and set `BACKUP_DIR` to it: each day the bot saves that day's copy with the sounds and profile photos as `slopkeeper-<date>.tar.gz`, and keeps the last 14. The folder must be writable by user 1000.
+
+To restore one, stop the bot, unpack it into the volume, delete `bot.db-wal` and `bot.db-shm`, and move `backups/bot-<date>.db` over `bot.db`.
 
 Voice sessions in progress are saved when the bot stops, and carry on if it's back within 10 minutes. A crash loses them. If the audio encoder everything plays through ever breaks, the bot stops itself the same way to get it back, so give it a restart policy like `restart: unless-stopped`. Game stats are saved every 5 minutes and when the bot stops, so a crash loses at most a few minutes of them.
 
@@ -45,6 +47,7 @@ Set in `.env` (see `.env.example`).
 | `API_TOKEN` | off | Turns on the [management API](api.md#management-api) and is the token that unlocks it |
 | `API_PORT` | 8787 | Port for the management API |
 | `DATA_DIR` | `./data`, `/data` in the image | Where the database, sounds and backups are kept |
+| `BACKUP_DIR` | off | A folder for a [full backup](#hosting-the-bot) each day, best on another disk |
 | `VOICE_URL` | off | Where the [voice container](#the-voice-container) is. Unset turns `/say` off |
 | `MUSIC_URL` | off | Where the [music container](#the-music-container) is. Unset turns music off |
 | `LOOP_BOT_URL` | off | Where the [loop bot](#the-loop-bot) is. Unset plays the looping room on this bot |
