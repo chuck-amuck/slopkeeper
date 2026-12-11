@@ -437,8 +437,8 @@ const SECRET = 'pangolin-secret';
 const sso = (email: string, name?: string) => ({ 'x-slopkeeper-proxy-secret': SECRET, 'remote-email': email, ...(name && { 'remote-name': name }) });
 
 /** A web UI of its own, so its login lock starts clear, that knows Pangolin's secret unless told otherwise */
-async function withSecret(run: (url: string, cookie: (headers?: Record<string, string>) => Promise<string>) => Promise<void>, proxySecret: string | null = SECRET) {
-  const signed = createWeb({ password: PASSWORD, apiToken: TOKEN, botUrl: `http://127.0.0.1:${(bot.address() as AddressInfo).port}`, proxySecret: proxySecret ?? undefined });
+async function withSecret(run: (url: string, cookie: (headers?: Record<string, string>) => Promise<string>) => Promise<void>, proxySecret: string | null = SECRET, proxyRoles: string[] = []) {
+  const signed = createWeb({ password: PASSWORD, apiToken: TOKEN, botUrl: `http://127.0.0.1:${(bot.address() as AddressInfo).port}`, proxySecret: proxySecret ?? undefined, proxyRoles });
   const url = `http://127.0.0.1:${await listen(signed)}`;
   const cookie = async (headers = {}) => {
     const res = await fetch(`${url}/auth/login`, { method: 'POST', headers: { ...write, ...headers }, body: JSON.stringify({ password: PASSWORD }) });
@@ -509,4 +509,86 @@ test('wrong passwords lock out only the person typing them', async () => {
     assert.equal((await post({}, PASSWORD)).status, 429);
     await cookie(sso('chuck@example.com'));
   });
+});
+
+/** A web UI that only Pangolin lets anyone into: no password, and the roles given */
+async function pangolinOnly(run: (url: string) => Promise<void>, proxyRoles: string[] = []) {
+  const only = createWeb({ apiToken: TOKEN, botUrl: `http://127.0.0.1:${(bot.address() as AddressInfo).port}`, proxySecret: SECRET, proxyRoles, logoutUrl: 'https://sign-in.example.com/logged-out' });
+  const url = `http://127.0.0.1:${await listen(only)}`;
+  try {
+    await run(url);
+  } finally {
+    only.close();
+    only.closeAllConnections();
+  }
+}
+
+test('with a password and no roles, Pangolin’s sign-in still needs the password, as it always did', async () => {
+  await withSecret(async (url) => {
+    assert.equal((await fetch(`${url}/api/guilds`, { headers: { ...sso('chuck@example.com'), 'remote-role': 'Member' } })).status, 401);
+    assert.equal(((await fetch(`${url}/auth/status`, { headers: sso('chuck@example.com') }).then((r) => r.json())) as { via: string | null }).via, null);
+  });
+  assert.equal(seen.length, 0);
+});
+
+test('signed in through Pangolin with a role let in, no password is asked for', async () => {
+  await withSecret(async (url) => {
+    const res = await fetch(`${url}/api/guilds`, { headers: { ...sso('chuck@example.com', 'Chuck'), 'remote-role': 'Member' } });
+    assert.equal(res.status, 200);
+    assert.equal(seen[0].headers['x-slopkeeper-email'], 'chuck%40example.com');
+    // The page may draw from what it kept for a day, as Pangolin's session isn't seen here
+    const until = Number(res.headers.get('x-slopkeeper-session-until'));
+    assert.ok(until > Date.now() + 86_000_000 && until <= Date.now() + 86_400_000);
+    // Without the role, the password
+    assert.equal((await fetch(`${url}/api/guilds`, { headers: { ...sso('chuck@example.com'), 'remote-role': 'Guest' } })).status, 401);
+  }, SECRET, ['Member']);
+});
+
+test('without a password, only Pangolin lets anyone in', async () => {
+  await pangolinOnly(async (url) => {
+    assert.equal((await fetch(`${url}/api/guilds`, { headers: sso('chuck@example.com') })).status, 200);
+    const strangers: Record<string, string>[] = [{}, { 'remote-email': 'chuck@example.com' }, { ...sso('chuck@example.com'), 'x-slopkeeper-proxy-secret': 'guess' }];
+    for (const headers of strangers) {
+      const res = await fetch(`${url}/api/guilds`, { headers });
+      assert.equal(res.status, 401);
+      assert.equal(((await res.json()) as { error: string }).error, 'Open Slopkeeper through your sign-in page.');
+    }
+    // No password to try, whatever's typed
+    const login = await fetch(`${url}/auth/login`, { method: 'POST', headers: write, body: JSON.stringify({ password: '' }) });
+    assert.equal(login.status, 401);
+    assert.equal(login.headers.get('set-cookie'), null);
+  });
+  assert.equal(seen.length, 1);
+});
+
+test('only Pangolin roles let in pass, any one of them, whole and in any case', async () => {
+  await pangolinOnly(
+    async (url) => {
+      const as = (role?: string) => fetch(`${url}/api/guilds`, { headers: { ...sso('chuck@example.com'), ...(role !== undefined && { 'remote-role': role }) } }).then((r) => r.status);
+      assert.equal(await as('Member'), 200);
+      assert.equal(await as('Dealio, admin'), 200);
+      assert.equal(await as('Guest'), 401);
+      assert.equal(await as('Members'), 401);
+      assert.equal(await as(''), 401);
+      assert.equal(await as(), 401);
+    },
+    ['Member', 'Admin'],
+  );
+});
+
+test('the status says how this browser is signed in, and where Log out goes', async () => {
+  await pangolinOnly(async (url) => {
+    const status = (headers = {}) => fetch(`${url}/auth/status`, { headers }).then((r) => r.json());
+    assert.deepEqual(await status(sso('chuck@example.com')), { via: 'pangolin', password: false, logoutUrl: 'https://sign-in.example.com/logged-out' });
+    assert.deepEqual(await status(), { via: null, password: false, logoutUrl: null });
+  });
+  await withSecret(async (url, cookie) => {
+    const status = (headers = {}) => fetch(`${url}/auth/status`, { headers }).then((r) => r.json());
+    assert.deepEqual(await status({ cookie: await cookie() }), { via: 'password', password: true, logoutUrl: null });
+    assert.deepEqual(await status(), { via: null, password: true, logoutUrl: null });
+  });
+});
+
+test('there must be some way in: a password or Pangolin', () => {
+  assert.throws(() => createWeb({ apiToken: TOKEN, botUrl: 'http://127.0.0.1:1' }), /WEB_PASSWORD/);
 });

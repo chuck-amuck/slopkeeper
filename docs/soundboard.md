@@ -61,7 +61,7 @@ With [chat](chat.md) on, you can also ask the bot: "@Slopkeeper make a sound cal
 
 Everyone can, until a role is set with `/setup sound-managers`. Then only that role and people with **Manage Server** can add, change, remove or restore sounds, or change Discord's soundboard. Everyone else can still play and test sounds, stop them, post a panel and pick their own join sound.
 
-The web UI isn't limited by the role: anyone with its password can change everything, even when [Pangolin](web-ui.md#signing-in-through-pangolin) says who they are.
+The web UI isn't limited by the role: anyone who can open it, with its password or through [Pangolin](web-ui.md#signing-in-through-pangolin), can change everything.
 
 ## Volume
 

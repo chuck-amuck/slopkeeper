@@ -19,6 +19,8 @@ const MAX_STREAMED = 60 * 1024 * 1024 + 1024;
 const TOO_BIG = 'That file is over 60 MB.';
 // Syncing a full soundboard to Discord takes a while
 const BOT_TIMEOUT_MS = 5 * 60_000;
+/** Without WEB_PASSWORD, only Pangolin lets anyone in */
+const NO_PASSWORD = 'Open Slopkeeper through your sign-in page.';
 
 const CONTENT_TYPES = {
   html: 'text/html; charset=utf-8',
@@ -157,14 +159,25 @@ const HEADERS = {
 };
 
 export interface WebOptions {
-  password: string;
+  /** For whoever doesn't come through Pangolin. Without it, only Pangolin lets anyone in */
+  password?: string;
   apiToken: string;
   botUrl: string;
   /** Pangolin sends this with every request, so its Remote-Email header can be told apart from one sent straight to the port */
   proxySecret?: string;
+  /**
+   * Pangolin's roles let in, any one of them (Remote-Role), with no password. Without roles, someone Pangolin signed in
+   * is still asked for the password, if there is one, as before roles came in: skipping it is something to turn on
+   */
+  proxyRoles?: string[];
+  /** Where Log out sends someone signed in through Pangolin, with ?to= this page, to end Pangolin's session too */
+  logoutUrl?: string;
 }
 
-/** Who Pangolin signed in. Nothing at all for the home network, which skips Pangolin */
+/** How long the page may draw from what it kept, for someone Pangolin signed in: Pangolin's session isn't seen here */
+const PANGOLIN_DAY_MS = 86_400_000;
+
+/** Who Pangolin signed in. Nothing at all for the home network, which skips Pangolin, or a role not let in */
 interface Identity {
   email: string;
   name: string;
@@ -189,7 +202,8 @@ function cookieValue(req: IncomingMessage): string | undefined {
   }
 }
 
-function loggedIn(req: IncomingMessage, password: string): boolean {
+function loggedIn(req: IncomingMessage, password: string | undefined): boolean {
+  if (!password) return false;
   const [expires, signature] = (cookieValue(req) ?? '').split('.');
   if (!expires || !signature || !(Number(expires) > Date.now())) return false;
   return same(Buffer.from(signature), Buffer.from(sign(password, Number(expires))));
@@ -210,9 +224,13 @@ function json(res: ServerResponse, status: number, body: unknown, headers = {}) 
   res.writeHead(status, { ...HEADERS, 'content-type': 'application/json', ...headers }).end(JSON.stringify(body));
 }
 
-export function createWeb({ password, apiToken, botUrl, proxySecret }: WebOptions): Server {
-  const expected = Buffer.from(password);
+export function createWeb({ password, apiToken, botUrl, proxySecret, proxyRoles = [], logoutUrl }: WebOptions): Server {
+  if (!password && !proxySecret) throw new Error('Set WEB_PASSWORD, or PROXY_SECRET to sign in through Pangolin');
+  const expected = Buffer.from(password ?? '');
   const secret = proxySecret ? Buffer.from(proxySecret) : undefined;
+  const roles = new Set(proxyRoles.map((r) => r.trim().toLowerCase()).filter(Boolean));
+  // Pangolin alone lets someone in when it checks their role, or when there's no password to ask for
+  const pangolinLetsIn = roles.size > 0 || !password;
   // A lock per person signed in through Pangolin, and one shared by everyone who isn't
   const locks = new Map<string, { failures: number; lockedUntil: number }>();
 
@@ -221,12 +239,16 @@ export function createWeb({ password, apiToken, botUrl, proxySecret }: WebOption
     if (!secret || !given || !same(Buffer.from(given), secret)) return undefined;
     const email = header(req, 'remote-email')?.trim().toLowerCase();
     if (!email || email.length > 254) return undefined;
+    // Pangolin sends every role the user has, as "Member, Admin"; one of them must be let in, whole
+    const theirs = Buffer.from(header(req, 'remote-role') ?? '', 'latin1').toString('utf8').split(',').map((r) => r.trim().toLowerCase());
+    if (roles.size && !theirs.some((r) => roles.has(r))) return undefined;
     // Node reads header bytes as Latin-1, and Pangolin sends names as UTF-8
     const name = Buffer.from(header(req, 'remote-name') ?? '', 'latin1').toString('utf8').trim().slice(0, 100);
     return { email, name: name || email };
   }
 
   async function login(req: IncomingMessage, res: ServerResponse) {
+    if (!password) return json(res, 401, { error: NO_PASSWORD });
     const key = identity(req)?.email ?? '';
     const lock = locks.get(key) ?? { failures: 0, lockedUntil: 0 };
     locks.set(key, lock);
@@ -307,7 +329,7 @@ export function createWeb({ password, apiToken, botUrl, proxySecret }: WebOption
       ...HEADERS,
       'server-timing': `bot;dur=${(performance.now() - asked).toFixed(1)}`,
       // So the page knows not to draw from what it kept once the session's over, before it's asked anything
-      'x-slopkeeper-session-until': (cookieValue(req) ?? '').split('.')[0],
+      'x-slopkeeper-session-until': who && pangolinLetsIn ? String(Date.now() + PANGOLIN_DAY_MS) : (cookieValue(req) ?? '').split('.')[0],
     };
     for (const name of ['content-type', 'content-length', 'cache-control', 'content-disposition']) {
       const value = answer.headers.get(name);
@@ -389,11 +411,19 @@ export function createWeb({ password, apiToken, botUrl, proxySecret }: WebOption
     if (path.includes('\\') || /%5c/i.test(path) || path.split('/').some((part) => /^(\.|%2e){1,2}$/i.test(part))) return json(res, 404, { error: 'Not found.' });
     const isApi = path === '/api/guilds' || path.startsWith('/api/guilds/');
     const isAuth = path === '/auth/login' || path === '/auth/logout';
+    const isStatus = path === '/auth/status';
     const isTimings = path === '/api/perf';
-    if (!isApi && !isAuth && !isTimings) return json(res, 404, { error: 'Not found.' });
+    if (!isApi && !isAuth && !isTimings && !isStatus) return json(res, 404, { error: 'Not found.' });
 
     // Other sites can't set this header without the browser asking first, and nothing here says yes
     if (req.method !== 'GET' && req.headers['x-slopkeeper'] !== '1') return json(res, 403, { error: 'Forbidden.' });
+
+    // How this browser is signed in, for the login screen and Log out
+    if (isStatus) {
+      if (req.method !== 'GET') return json(res, 405, { error: 'Not here.' });
+      const via = pangolinLetsIn && identity(req) ? 'pangolin' : loggedIn(req, password) ? 'password' : null;
+      return json(res, 200, { via, password: !!password, logoutUrl: via === 'pangolin' ? (logoutUrl ?? null) : null }, { 'cache-control': 'no-store' });
+    }
 
     if (isAuth) {
       if (req.method !== 'POST') return json(res, 405, { error: 'Not here.' });
@@ -401,7 +431,8 @@ export function createWeb({ password, apiToken, botUrl, proxySecret }: WebOption
       return json(res, 200, {}, { 'set-cookie': `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0` });
     }
 
-    if (!loggedIn(req, password)) return json(res, 401, { error: 'Log in first.' });
+    // Signed in through Pangolin (which drops any Remote-* header a browser sends), or with the password
+    if (!(pangolinLetsIn && identity(req)) && !loggedIn(req, password)) return json(res, 401, { error: password ? 'Log in first.' : NO_PASSWORD });
     if (isTimings) return browserTimings(req, res);
     return proxy(req, res);
   }

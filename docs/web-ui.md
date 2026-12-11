@@ -39,22 +39,24 @@ Everything updates live, whoever changed it and wherever, and a change waits whi
 
 **Health:** how the bot itself is doing, for whoever runs it: how quickly it answered, its containers, the machine it runs on, what held it back and the slowest moments in this server, over the last hour, day, week or month, or dates from the last 30 days. See [Health](api.md#health).
 
-Only a vote, a soundboard or music panel and the Choose games button post to Discord. Anyone with the password can change anyone's pings and Steam accounts.
+Only a vote, a soundboard or music panel and the Choose games button post to Discord. Anyone who can open the page can change anyone's pings and Steam accounts.
 
 ## Running it
 
 The web UI stores nothing. It passes everything to the bot's [management API](api.md#management-api), so the rules are the same as for the slash commands.
 
 ```
-browser → web UI (password, session cookie) → bot API (token) → database and sounds
+browser → (Pangolin, or the password and a session cookie) → web UI → bot API (token) → database and sounds
 ```
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `WEB_PASSWORD` | required | The password for the page. Changing it logs everyone out |
+| `WEB_PASSWORD` | required without `PROXY_SECRET` | The password for the page, for whoever doesn't come through Pangolin. Changing it logs them all out. Unset with `PROXY_SECRET`, only Pangolin lets anyone in |
 | `API_TOKEN` | required | Same value as the bot's `API_TOKEN`. It turns the bot's API on, and never reaches the browser |
 | `BOT_URL` | `http://slopkeeper:8787` | Where the bot's API is |
 | `PROXY_SECRET` | off | Turns on [signing in through Pangolin](#signing-in-through-pangolin) |
+| `PROXY_ROLES` | none | Pangolin roles let in with no password, comma-separated (`Member,Admin`). Unset: the password is still asked for, if there is one |
+| `LOGOUT_URL` | none | A page that ends Pangolin's session, for **Log out** when signed in through Pangolin. It's opened with `?to=` this page's address |
 | `PORT` | 8080 | Port inside the container |
 
 Use the `ghcr.io/chuck-amuck/slopkeeper-web` image (the reference [`docker-compose.yml`](../docker-compose.yml) has it), or build it from [`web/`](../web). It serves plain HTTP, so keep it on your home network or behind a proxy that adds HTTPS.
@@ -63,8 +65,9 @@ Use the `ghcr.io/chuck-amuck/slopkeeper-web` image (the reference [`docker-compo
 
 Behind [Pangolin](https://github.com/fosrl/pangolin) with SSO, the page knows who's using it. Pangolin adds `Remote-Email` and `Remote-Name` headers after someone signs in, and the page trusts them only when the request also carries `PROXY_SECRET` in an `x-slopkeeper-proxy-secret` header, so nobody can send them straight to the port. Set `PROXY_SECRET` to a long random value (`openssl rand -hex 32`) and add it to the resource in Pangolin as a custom request header. Keep the resource SSO-only: a PIN, password or share link forwards no identity.
 
-The password is still asked for. Once someone is signed in:
+The password is still asked for, unless `PROXY_ROLES` names the Pangolin roles let in without it (Pangolin sends all of someone's roles in `Remote-Role`, and one has to match), or `WEB_PASSWORD` is unset. Unset, nobody gets in any other way: the page says to open it through your sign-in page, and Pangolin lets in whoever its resource does. This trusts that Pangolin drops any `Remote-*` header a browser sends, which its Badger does for every request it checks. Once someone is signed in:
 
-- Their name shows in the header and on their changes in **Activity**. Changes that skip Pangolin show as **Web UI**.
+- Their name shows in the header and on their changes in **Activity**. Changes made with the password show as **Web UI**.
 - Clicking their name links them to their Discord member, so their changes show under that name, and planning a night, pings, join sounds and **Compare** start on them.
-- Wrong passwords lock out only them for a minute, not everyone.
+- **Log out** opens `LOGOUT_URL`, which should end Pangolin's session (Pangolin's own logout needs a page on its site to ask). Without it, Log out says to log out on your sign-in page.
+- Wrong passwords, for those who use one, lock out only them for a minute, not everyone.

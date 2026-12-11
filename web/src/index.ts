@@ -11,10 +11,12 @@ const port = Number(process.env.PORT || 8080);
 const apiToken = required('API_TOKEN');
 const botUrl = process.env.BOT_URL || 'http://slopkeeper:8787';
 const server = createWeb({
-  password: required('WEB_PASSWORD'),
+  password: process.env.WEB_PASSWORD || undefined,
   apiToken,
   botUrl,
   proxySecret: process.env.PROXY_SECRET || undefined,
+  proxyRoles: (process.env.PROXY_ROLES ?? '').split(','),
+  logoutUrl: process.env.LOGOUT_URL || undefined,
 });
 
 server.listen(port, () => console.log(`Listening on port ${port}`));

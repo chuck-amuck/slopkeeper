@@ -108,6 +108,16 @@ function showLogin() {
   noMusicPlayer();
   closePopOut();
   stopWatchingUpdates();
+  const box = el('div', { className: 'login' });
+  app.replaceChildren(box);
+  // Without a password, only the sign-in page in front (Pangolin) lets anyone in
+  request('/auth/status').then(
+    (status) => (status.password ? passwordForm(box) : box.replaceChildren(el('form', {}, el('h1', {}, el('img', { src: '/icon.svg', alt: '' }), 'Slopkeeper'), el('p', { role: 'alert' }, 'Open Slopkeeper through your sign-in page.')))),
+    () => passwordForm(box),
+  );
+}
+
+function passwordForm(box) {
   const password = el('input', { type: 'password', autocomplete: 'current-password', required: true, placeholder: 'Password', ariaLabel: 'Password', 'aria-describedby': 'login-error' });
   const error = el('div', { className: 'bad-text', id: 'login-error', role: 'alert', hidden: true });
   const submit = el('button', { className: 'primary', type: 'submit' }, 'Log in');
@@ -136,7 +146,7 @@ function showLogin() {
     error,
     submit,
   );
-  app.replaceChildren(el('div', { className: 'login' }, form));
+  box.replaceChildren(form);
   password.focus();
 }
 
@@ -283,12 +293,18 @@ function openTab(id) {
 
 const logOut = () =>
   attempt(async () => {
-    await request('/auth/logout', { method: 'POST' });
+    // Signed in through Pangolin, its session is what ends: its logged-out page does that, and offers a way back
+    const { via, logoutUrl } = await request('/auth/status');
+    if (via === 'pangolin' && !logoutUrl) return toast('You’re signed in through your sign-in page: log out there.');
+    if (via !== 'pangolin') await request('/auth/logout', { method: 'POST' });
     // The sounds kept to draw the Soundboard quickly aren't left on a shared computer
     try {
       for (const key of Object.keys(localStorage)) if (key.startsWith(SHOWN_PREFIX) || key === LAST_START || key === SESSION_KEY) localStorage.removeItem(key);
     } catch {}
-    showLogin();
+    if (via !== 'pangolin') return showLogin();
+    const to = new URL(logoutUrl);
+    to.searchParams.set('to', `${location.origin}/`);
+    location.assign(to.href);
   });
 
 /** On a phone: the tabs that aren't on the bottom bar, then who you are and Log out, in a sheet from the bottom */

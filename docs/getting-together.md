@@ -28,7 +28,7 @@ Game pings are opt-in roles for each game, like **@Valheim**. People pick the ga
 /gamerole add game:Lethal Company role:@lethal
 ```
 
-The web UI's Settings page can add and remove game roles too. It only asks for its password, so anyone who has it can do this without **Manage Roles**, though it never makes a role with permissions.
+The web UI's Settings page can add and remove game roles too. It doesn't check Discord's permissions, so anyone who can open it can do this without **Manage Roles**, though it never makes a role with permissions.
 
 ## Game nights
 
