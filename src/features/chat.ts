@@ -157,8 +157,10 @@ function record(guildId: string, model: string, usage: Used, replies = 0) {
 
 /** A line above an automatic post is this long at most, and waited for this long, or less for a post people wait on */
 const LONGEST_POST_LINE = 200;
-const POST_LINE_TIMEOUT_MS = 5_000;
-const URGENT_POST_LINE_TIMEOUT_MS = 2_500;
+const POST_LINE_TIMEOUT_MS = 15_000;
+const URGENT_POST_LINE_TIMEOUT_MS = 6_000;
+/** Room for one: the model thinks first, which counts toward this, and Opus always does */
+const POST_LINE_MAX_TOKENS = 1000;
 
 /** What a post says, from its text and embeds, for the line above it to be about */
 function postText(guild: Guild, message: MessageCreateOptions): string {
@@ -200,7 +202,7 @@ export async function postLine(guild: Guild, kind: string, message: MessageCreat
     const res = await client.messages.create(
       {
         model: MODELS[key].id,
-        max_tokens: 150,
+        max_tokens: POST_LINE_MAX_TOKENS,
         system: [
           `You are ${guild.members.me?.displayName ?? 'the bot'}, a bot in the Discord server “${guild.name}”.`,
           `Your personality: ${profile.personality}`,
@@ -215,8 +217,9 @@ export async function postLine(guild: Guild, kind: string, message: MessageCreat
       { timeout: urgent ? URGENT_POST_LINE_TIMEOUT_MS : POST_LINE_TIMEOUT_MS, maxRetries: 0 },
     );
     record(guild.id, key, res.usage);
-    if (res.stop_reason !== 'end_turn') return null;
-    return cleanLine(res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(' ')) || null;
+    const line = res.stop_reason === 'end_turn' ? cleanLine(res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(' ')) : '';
+    if (!line) console.warn(`Chat wrote no line for a ${kind.toLowerCase()} in server ${guild.id}: it stopped with ${res.stop_reason}`);
+    return line || null;
   } catch (err) {
     console.warn(`Chat couldn’t write a line for a ${kind.toLowerCase()} in server ${guild.id}: ${(err as Error).message}`);
     return null;

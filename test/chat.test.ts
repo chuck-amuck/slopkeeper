@@ -1071,6 +1071,8 @@ test('lines on automatic posts are on by default, one above the post, written fr
   assert.equal(sent[0]!.messages[0]!.content, 'The weekly leaderboard:\n🏆 This week\n1. **Sam**: 12 h\n2. **Alex**: 3 h\nMonday to Sunday');
   assert.equal(sent[0]!.model, MODELS.haiku.id);
   assert.equal(sent[0]!.tools, undefined);
+  // With room for the model to think before it writes
+  assert.ok((sent[0] as unknown as { max_tokens: number }).max_tokens >= 1000);
 
   // Above a post with text of its own, which still pings who it did; roles read as names for the model
   replies = [turn('end_turn', text('The gang assembles.'))];
@@ -1096,7 +1098,7 @@ test('lines on automatic posts are on by default, one above the post, written fr
   assert.match(sent[2]!.system as unknown as string, /Your personality: A prim librarian\.[\s\S]*No swearing\./);
 });
 
-test('a post goes out without its line when the model is down, refuses, or chat is off', async (t) => {
+test('a post goes out without its line when the model is down, refuses, runs out of room or writes nothing, or chat is off', async (t) => {
   const guild = fakeGuild('g-lines-2');
   const { channel, posted } = postChannel(guild);
   setSetting(guild.id, 'chatPostLines', true);
@@ -1106,15 +1108,18 @@ test('a post goes out without its line when the model is down, refuses, or chat 
   apiDown = true;
   await sendPost('weekly', guild.id, channel, LEADERBOARD);
   apiDown = false;
-  replies = [turn('refusal')];
-  await sendPost('weekly', guild.id, channel, LEADERBOARD);
+  replies = [turn('refusal'), turn('max_tokens', text('Half a')), turn('end_turn')];
+  for (let i = 0; i < 3; i++) await sendPost('weekly', guild.id, channel, LEADERBOARD);
   setSetting(guild.id, 'chat', false);
   t.after(() => setSetting(guild.id, 'chat', undefined));
   await sendPost('weekly', guild.id, channel, LEADERBOARD);
-  assert.deepEqual(posted, [LEADERBOARD, LEADERBOARD, LEADERBOARD]);
-  // The refusal was asked; being down says so in the log
-  assert.equal(sent.length, 1);
-  assert.equal(warned.mock.callCount(), 1);
+  assert.deepEqual(posted, Array(5).fill(LEADERBOARD));
+  // Each that should have had one says why not in the log
+  assert.equal(sent.length, 3);
+  assert.deepEqual(
+    warned.mock.calls.map((c) => /(couldn’t write|stopped with \w+)/.exec(String(c.arguments[0]))?.[1]),
+    ['couldn’t write', 'stopped with refusal', 'stopped with max_tokens', 'stopped with end_turn'],
+  );
 });
 
 // ---------- tried in the web UI ----------
