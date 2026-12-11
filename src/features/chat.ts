@@ -158,7 +158,7 @@ function record(guildId: string, model: string, usage: Used, replies = 0) {
 /** A line above an automatic post is this long at most, and waited for this long, or less for a post people wait on */
 const LONGEST_POST_LINE = 200;
 const POST_LINE_TIMEOUT_MS = 15_000;
-const URGENT_POST_LINE_TIMEOUT_MS = 6_000;
+const URGENT_POST_LINE_TIMEOUT_MS = 10_000;
 /** Room for one: the model thinks first, which counts toward this, and Opus always does */
 const POST_LINE_MAX_TOKENS = 1000;
 
