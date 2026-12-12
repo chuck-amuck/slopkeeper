@@ -44,7 +44,8 @@ const FAKE_FETCH = `
     setTimeout(() => {
       const file = 'youtube-' + (r.uri ?? r.url).replace(/\\W/g, '') + '.webm';
       fs.writeFileSync(r.dir + '/' + file, Buffer.alloc(Math.round((r.durationMs ?? 4000) / 1000) * 1024));
-      console.log(JSON.stringify({ file, source: 'youtube', url: 'https://www.youtube.com/watch?v=x', title: r.title ?? 'A Video', durationMs: r.durationMs ?? 4000 }));
+      const chapters = r.url?.includes('album') ? [{ title: 'One', startMs: 0 }, { title: 'Two', startMs: 2000 }] : null;
+      console.log(JSON.stringify({ file, source: 'youtube', url: 'https://www.youtube.com/watch?v=x', title: r.title ?? 'A Video', durationMs: r.durationMs ?? 4000, ...(chapters && { chapters }) }));
     }, r.title?.startsWith('Slow') ? 1500 : 30);
   });
 `;
@@ -250,6 +251,18 @@ test('a link can be looked up without downloading, and downloaded when it plays'
   assert.equal(fs.readdirSync(path.join(dataDir, 'audio')).length, 0);
   assert.equal((await fetchSong(base, { url })).status, 200);
   assert.deepEqual(runs(dataDir), [`${url} info`, url]);
+});
+
+test('a whole album’s chapters come with its download, and again when it’s played from the folder', async () => {
+  const dataDir = temp();
+  const { base } = await bridge({ dataDir });
+  const url = 'https://www.youtube.com/watch?v=album';
+  const chapters = [{ title: 'One', startMs: 0 }, { title: 'Two', startMs: 2000 }];
+  assert.deepEqual((await (await fetchSong(base, { url })).json()).chapters, chapters);
+  const again = await (await fetchSong(base, { url })).json();
+  assert.equal(again.kept, true);
+  assert.deepEqual(again.chapters, chapters);
+  assert.equal((await (await fetchSong(base, { url: 'https://www.youtube.com/watch?v=single' })).json()).chapters, null, 'none for a video without them');
 });
 
 test('a playlist is looked up with how many of its songs are wanted', async () => {

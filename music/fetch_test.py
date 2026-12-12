@@ -198,7 +198,7 @@ class Candidates(unittest.TestCase):
     def test_a_download_refused_as_locked_goes_on_to_the_next(self):
         asked = []
 
-        def download(url, folder):
+        def download(url, folder, longest=None):
             asked.append(url)
             if url.endswith('/locked'):
                 raise RuntimeError('ERROR: [soundcloud] 1174506418: This video is DRM protected')
@@ -210,7 +210,7 @@ class Candidates(unittest.TestCase):
         self.assertEqual((got['source'], got['file']), ('soundcloud', 'soundcloud-1.mp3'))
 
     def test_other_download_errors_arent_passed_over(self):
-        def download(url, folder):
+        def download(url, folder, longest=None):
             raise RuntimeError('Sign in to confirm your age')
 
         fetch.download = download
@@ -290,6 +290,61 @@ class Download(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Video unavailable'):
             fetch.download('https://www.youtube.com/watch?v=ccccccccccc', '/data/audio')
         self.assertEqual(len(FakeYDL.made), 1)
+
+
+class FakeInfo:
+    """Stands in for yt-dlp reading what a link is, answering with `info`"""
+
+    info = {}
+
+    def __init__(self, options=None):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def extract_info(self, url, download=False, process=True):
+        return FakeInfo.info
+
+
+class WholeAlbums(unittest.TestCase):
+    def setUp(self):
+        self.saved = fetch.ydl
+        fetch.ydl = FakeInfo
+
+    def tearDown(self):
+        fetch.ydl = self.saved
+
+    def test_a_link_can_be_up_to_an_hour(self):
+        FakeInfo.info = {'title': 'Reality Awaits (Full Album)', 'uploader': 'veridiz', 'duration': 2535}
+        self.assertEqual(fetch.lookup('https://www.youtube.com/watch?v=ccccccccccc', 1)['durationMs'], 2535000)
+        FakeInfo.info = {'title': 'A Very Long Mix', 'duration': 61 * 60}
+        self.assertEqual(fetch.lookup('https://www.youtube.com/watch?v=ccccccccccc', 1), {'error': 'That’s over 60 minutes long.', 'missing': True})
+
+    def test_searches_and_matches_still_pass_over_anything_past_20_minutes(self):
+        self.assertEqual(fetch.LONGEST, 20 * 60)
+        made = []
+        saved = fetch.download
+        fetch.download = lambda url, folder, longest=fetch.LONGEST_LINK: made.append(longest) or ({'title': 'x'}, '/data/audio/youtube-x.webm')
+        saved_candidates = fetch.candidates
+        fetch.candidates = lambda song: iter([('youtube', 'https://www.youtube.com/watch?v=ccccccccccc')])
+        try:
+            fetch.fetch_song({'title': 'Song', 'artist': 'Band', 'durationMs': 200000}, '/data/audio')
+        finally:
+            fetch.download = saved
+            fetch.candidates = saved_candidates
+        self.assertEqual(made, [fetch.LONGEST])
+
+    def test_chapters_come_with_what_a_link_is(self):
+        info = {'title': 'Album', 'duration': 600, 'chapters': [{'title': 'One', 'start_time': 0, 'end_time': 300}, {'title': ' ', 'start_time': 300.4, 'end_time': 600}]}
+        self.assertEqual(fetch.about(info, 'https://www.youtube.com/watch?v=ccccccccccc')['chapters'], [{'title': 'One', 'startMs': 0}, {'title': 'Part 2', 'startMs': 300400}])
+
+    def test_one_chapter_or_none_is_no_chapters(self):
+        self.assertIsNone(fetch.chapters_of({'chapters': [{'title': 'Whole thing', 'start_time': 0}]}))
+        self.assertIsNone(fetch.chapters_of({}))
 
 
 if __name__ == '__main__':

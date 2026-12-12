@@ -513,6 +513,49 @@ const spotifySong = (row: QueueRow) => ({ uri: row.uri, title: row.title, artist
 /** The music container answered, but couldn't get the song: YouTube turning one down, say, rather than the container being down */
 class TurnedDown extends Error {}
 
+/** One of a video's chapters: a song of a whole album uploaded as one video */
+export interface Chapter {
+  title: string;
+  startMs: number;
+}
+// Chapters of videos nobody has played or added in this long are let go
+const CHAPTERS_KEPT_MS = 90 * 24 * 3600_000;
+const MOST_CHAPTERS = 100;
+
+/**
+ * Keeps the chapters the music container found for a link, if it found at least two that make sense. Returns whether
+ * they're new, so what's shown can follow
+ */
+export function keepChapters(uri: string, found: unknown, durationMs: number): boolean {
+  if (!Array.isArray(found)) return false;
+  const chapters = found
+    .slice(0, MOST_CHAPTERS)
+    .filter((c): c is { title: unknown; startMs: number } => !!c && typeof c === 'object' && Number.isFinite(c.startMs) && c.startMs >= 0 && (!durationMs || c.startMs < durationMs))
+    .sort((a, b) => a.startMs - b.startMs)
+    // Numbered in the album's order, for one with no name
+    .map((c, n) => ({ title: String(c.title ?? '').trim().slice(0, 200) || `Part ${n + 1}`, startMs: Math.round(c.startMs) }));
+  if (chapters.length < 2) return false;
+  const json = JSON.stringify(chapters);
+  const was = db.prepare('SELECT chapters FROM music_chapters WHERE uri = ?').get(uri) as { chapters: string } | undefined;
+  db.prepare('INSERT INTO music_chapters (uri, chapters, at) VALUES (?, ?, ?) ON CONFLICT(uri) DO UPDATE SET chapters = excluded.chapters, at = excluded.at').run(uri, json, Date.now());
+  db.prepare('DELETE FROM music_chapters WHERE at < ?').run(Date.now() - CHAPTERS_KEPT_MS);
+  return was?.chapters !== json;
+}
+
+/** A link's chapters, in order, or none */
+export function chaptersOf(uri: string): Chapter[] {
+  const row = db.prepare('SELECT chapters FROM music_chapters WHERE uri = ?').get(uri) as { chapters: string } | undefined;
+  if (!row) return [];
+  try {
+    return JSON.parse(row.chapters) as Chapter[];
+  } catch {
+    return [];
+  }
+}
+
+/** Which of the chapters `ms` is in, counted from 0 */
+export const chapterAt = (chapters: Chapter[], ms: number) => Math.max(0, chapters.findLastIndex((c) => c.startMs <= ms));
+
 /** The audio for a song: a file the music container downloaded, with where it came from, or why there isn't one */
 async function fetchAudio(row: QueueRow, trace?: perf.Trace, retried = false): Promise<{ file: string; source: string; url: string | null } | { missing: string }> {
   // An upload is here already
@@ -530,6 +573,8 @@ async function fetchAudio(row: QueueRow, trace?: perf.Trace, retried = false): P
   // A file the container let go of just after answering is fetched again first
   if (!existsSync(path.join(config.musicAudioDir, answer.file)) && !retried) return fetchAudio(row, trace, true);
   if (!existsSync(path.join(config.musicAudioDir, answer.file))) throw new Unreadable(`The music player downloaded ${row.title}, but the bot can’t see its files (MUSIC_AUDIO_DIR), so the music paused.`);
+  // A video from a playlist only says what its chapters are once it's downloaded
+  if (!row.uri.startsWith('spotify:') && keepChapters(row.uri, answer.chapters, row.duration_ms)) cardChanged(row.guild_id);
   return { file: path.join(config.musicAudioDir, answer.file), source: String(answer.source ?? 'youtube'), url: typeof answer.url === 'string' ? answer.url : null };
 }
 
@@ -1543,6 +1588,7 @@ async function lookUp(url: string, shuffle = false): Promise<{ name: string; tra
   const title = String(answer.title ?? 'Untitled').slice(0, 300);
   const cover = typeof answer.cover === 'string' && /^https:\/\/(i\.ytimg\.com|i1\.sndcdn\.com)\//.test(answer.cover) ? answer.cover : null;
   const track: Track = { uri: String(answer.url ?? url), title, artist: String(answer.artist ?? '').slice(0, 300), album: '', cover, durationMs: Number(answer.durationMs) || 0 };
+  keepChapters(track.uri, answer.chapters, track.durationMs);
   return { name: track.artist ? `${title} by ${track.artist}` : title, tracks: [track] };
 }
 
@@ -1608,6 +1654,8 @@ export function musicState(guildId: string) {
     via: s?.via ?? null,
     /** The song Autoplay's songs are like, for their heading */
     autoplayLike: s?.autoplayFrom?.title ?? null,
+    /** The song playing's chapters, when it's a whole album in one video, so each of its songs can be shown and jumped to */
+    chapters: s ? chaptersOf(s.current.uri) : [],
   };
 }
 
@@ -1623,6 +1671,13 @@ function songLink(uri: string): string | null {
 }
 
 const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
+
+/** Which of a whole album's songs is playing, for the card */
+function trackLine(chapters: Chapter[], at: number): string | null {
+  if (!chapters.length) return null;
+  const n = chapterAt(chapters, at);
+  return `Track ${n + 1} of ${chapters.length}: **${cut(chapters[n].title, 100)}**`;
+}
 
 /** The music card: what's playing and how far in, a page of what's next, and buttons to control it */
 export function musicCard(guildId: string, page = 0) {
@@ -1648,7 +1703,7 @@ export function musicCard(guildId: string, page = 0) {
       .setAuthor({ name: s.phase === 'paused' ? '⏸ Paused' : s.phase === 'starting' ? '⏳ Starting' : '▶ Now playing' })
       .setTitle(cut(song.title, 256))
       .setURL(songLink(song.uri))
-      .setDescription([`${cut(song.artist, 200)} · ${time(song.duration_ms)}`, progress, state.note && `-# ${state.note}`].filter(Boolean).join('\n'));
+      .setDescription([`${cut(song.artist, 200)} · ${time(song.duration_ms)}`, trackLine(state.chapters, at), progress, state.note && `-# ${state.note}`].filter(Boolean).join('\n'));
     if (song.cover) embed.setThumbnail(song.cover);
   } else {
     const idle = rows.length ? 'Not playing. ▶ starts the queue in your voice channel.' : 'The queue is empty. Add songs with /music play.';
@@ -1790,6 +1845,7 @@ const redraws = new Map<string, NodeJS.Timeout>();
 /** Redraws the server's live card and its panels soon, once whatever changed has settled, and tells the web UI at once */
 function cardChanged(guildId: string) {
   feeds.music.changed(guildId);
+  followTracks(guildId);
   if (redraws.has(guildId)) return;
   const timer = setTimeout(() => {
     redraws.delete(guildId);
@@ -1797,6 +1853,26 @@ function cardChanged(guildId: string) {
   }, CARD_DELAY_MS);
   timer.unref();
   redraws.set(guildId, timer);
+}
+
+/** For each server, the redraw waiting for the next of a whole album's songs to start */
+const trackTimers = new Map<string, NodeJS.Timeout>();
+
+/** Redraws the card as the next of a whole album's songs starts, while it plays. Any change to the music sets it again */
+function followTracks(guildId: string) {
+  clearTimeout(trackTimers.get(guildId));
+  trackTimers.delete(guildId);
+  const s = sessions.get(guildId);
+  if (s?.phase !== 'playing') return;
+  const at = positionOf(s);
+  const next = chaptersOf(s.current.uri).find((c) => c.startMs > at);
+  if (!next) return;
+  const timer = setTimeout(() => {
+    trackTimers.delete(guildId);
+    cardChanged(guildId);
+  }, next.startMs - at + 500);
+  timer.unref();
+  trackTimers.set(guildId, timer);
 }
 
 /** Redraws the cards when something they show changed outside the music, like its volume */

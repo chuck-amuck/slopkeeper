@@ -2984,6 +2984,67 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+.now-chapter {
+  margin-top: 2px;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+/* A whole album in one video: its songs, each a button that jumps there */
+.now-chapters {
+  margin-top: 10px;
+}
+
+.now-chapters summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.chapter-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.chapter {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chapter:hover:not(:disabled) {
+  background: var(--raised);
+}
+
+.chapter:disabled {
+  cursor: default;
+}
+
+.chapter.current {
+  font-weight: 600;
+}
+
+.chapter-time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 3.5em;
+}
+
+.chapter-title {
+  overflow-wrap: anywhere;
+}
+
 .now-note {
   margin-top: 6px;
   color: var(--warn);

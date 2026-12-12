@@ -193,7 +193,8 @@ export function createFetcher(o) {
       }
       if (answer.error) return answer;
       if (typeof answer.file !== 'string' || !SAFE_FILE.test(answer.file)) throw new Error('yt-dlp named the file oddly');
-      const entry = { file: answer.file, source: answer.source ?? null, url: answer.url ?? null, title: answer.title ?? null, durationMs: answer.durationMs ?? null };
+      // A whole album's chapters come with it, kept so it has them when it's played again
+      const entry = { file: answer.file, source: answer.source ?? null, url: answer.url ?? null, title: answer.title ?? null, durationMs: answer.durationMs ?? null, chapters: Array.isArray(answer.chapters) ? answer.chapters : null };
       writeIndex({ ...readIndex(), [key]: entry });
       trim(answer.file);
       return entry;

@@ -22,8 +22,10 @@ from urllib.parse import quote, urlparse
 
 # A match can be this many seconds longer or shorter than Spotify says
 SLACK = 5
-# Longer than this is a mix or an album, not a song
+# Longer than this is a mix or an album, not a song, so a search or a match passes it over
 LONGEST = 20 * 60
+# A link someone gives, or a video in a playlist they give, can be longer, as a whole album uploaded as one video is
+LONGEST_LINK = 60 * 60
 # How many of YouTube Music's page results that aren't another version are opened for their length, as it lists the
 # official recording first
 LOOKED_UP = 2
@@ -251,7 +253,7 @@ def fetch_song(song, folder):
     refused = None
     for source, url in itertools.islice(candidates(song), MOST_TRIED):
         try:
-            info, path = download(url, folder)
+            info, path = download(url, folder, LONGEST)
         except Exception as err:
             if not DRM.search(str(err)):
                 raise
@@ -284,17 +286,17 @@ class TooLong(ValueError):
     pass
 
 
-def download(url, folder):
+def download(url, folder, longest=LONGEST_LINK):
     def short_enough(info, *, incomplete):
-        if (info.get('duration') or 0) > LONGEST:
-            return f'it’s over {LONGEST // 60} minutes long'
+        if (info.get('duration') or 0) > longest:
+            return f'it’s over {longest // 60} minutes long'
         return None
 
     def fetch(extra):
         with ydl({'format': 'bestaudio/best', 'outtmpl': f'{folder}/%(extractor)s-%(id)s.%(ext)s', 'match_filter': short_enough, 'noplaylist': True, **extra}) as y:
             info = y.extract_info(url, download=True)
             if not info or not info.get('requested_downloads'):
-                raise TooLong(f'It’s over {LONGEST // 60} minutes long.')
+                raise TooLong(f'It’s over {longest // 60} minutes long.')
             return info, info['requested_downloads'][0]['filepath']
 
     if VIDEO.match(url):
@@ -310,6 +312,20 @@ def download(url, folder):
     return fetch({})
 
 
+# The most chapters kept for a video, which is more than an album has
+MOST_CHAPTERS = 100
+
+
+def chapters_of(info):
+    """A whole album's songs, from the video's chapters: each one's name and where it starts, or None for fewer than two"""
+    chapters = [
+        {'title': str(c.get('title') or '').strip()[:200] or f'Part {n + 1}', 'startMs': round((c.get('start_time') or 0) * 1000)}
+        for n, c in enumerate((info.get('chapters') or [])[:MOST_CHAPTERS])
+        if isinstance(c, dict)
+    ]
+    return chapters if len(chapters) >= 2 else None
+
+
 def about(info, url):
     """What a link is, for the queue"""
     thumbnails = [t for t in info.get('thumbnails') or [] if t.get('url', '').startswith('https://')]
@@ -319,6 +335,7 @@ def about(info, url):
         'artist': info.get('artist') or info.get('uploader') or info.get('channel') or '',
         'durationMs': round((info.get('duration') or 0) * 1000),
         'cover': thumbnails[-1]['url'] if thumbnails else None,
+        'chapters': chapters_of(info),
     }
 
 
@@ -391,7 +408,7 @@ def playlist(url, count):
     with ydl({'extract_flat': 'in_playlist', 'playlistend': count}) as y:
         info = y.extract_info(url, download=False)
     entries = [e for e in info.get('entries') or [] if e]
-    songs = [song_from(e) for e in entries if e.get('id') and e.get('duration') and e['duration'] <= LONGEST]
+    songs = [song_from(e) for e in entries if e.get('id') and e.get('duration') and e['duration'] <= LONGEST_LINK]
     return {
         'playlist': True,
         'title': info.get('title') or 'A YouTube playlist',
@@ -436,7 +453,7 @@ def soundcloud_playlist(url, count, shuffle):
     chosen = random.sample(listed, min(count, len(listed))) if shuffle else listed[:count]
     with ThreadPoolExecutor(SOUNDCLOUD_AT_ONCE) as pool:
         read = list(pool.map(soundcloud_track, chosen))
-    songs = [about(t, link) for t, link in zip(read, chosen) if t and t.get('duration') and t['duration'] <= LONGEST]
+    songs = [about(t, link) for t, link in zip(read, chosen) if t and t.get('duration') and t['duration'] <= LONGEST_LINK]
     return {
         'playlist': True,
         'title': info.get('title') or 'A SoundCloud playlist',
@@ -461,8 +478,8 @@ def lookup(url, count, shuffle=False):
         info = y.extract_info(url, download=False, process=False)
     if info.get('_type') == 'playlist':
         return {'error': 'That’s a channel or profile, not a playlist. Use a link to a playlist, or to one video or track.', 'missing': True}
-    if (info.get('duration') or 0) > LONGEST:
-        return {'error': f'That’s over {LONGEST // 60} minutes long.', 'missing': True}
+    if (info.get('duration') or 0) > LONGEST_LINK:
+        return {'error': f'That’s over {LONGEST_LINK // 60} minutes long.', 'missing': True}
     return about(info, url)
 
 

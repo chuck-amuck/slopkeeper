@@ -24,6 +24,7 @@ import {
   moveTrack,
   music,
   musicCard,
+  keepChapters,
   keepTrack,
   musicState,
   onStatus,
@@ -70,6 +71,8 @@ const audio = new Map<string, Buffer>();
 // The music container. Songs are "downloaded" unless `youtube` says a song is missing, fails, or waits until the test lets it go on
 const fetched: string[] = [];
 const youtube = new Map<string, 'missing' | 'fail' | Promise<void>>();
+/** Chapters the music container says a link's download has, as a whole album's do */
+const albumChapters = new Map<string, unknown>();
 // Songs looked up as they're added: found, unless `matches` says one is missing, fails, or waits until the test lets it go on
 const matchAsked: string[] = [];
 const matchAlbums: (string | undefined)[] = [];
@@ -125,7 +128,7 @@ mock.method(globalThis, 'fetch', async (url: string, init: RequestInit = {}) => 
     if (how === 'fail') return Response.json({ error: 'Sign in to confirm you’re not a bot' }, { status: 502 });
     const file = `yt-${key.slice(-4)}.webm`;
     if (!unseen.has(key)) writeFileSync(`${config.musicAudioDir}/${file}`, audio.get(key) ?? '');
-    return Response.json({ file, source: 'youtube', url: body.uri ? watch(`yt${body.uri.slice(-9)}`) : body.url });
+    return Response.json({ file, source: 'youtube', url: body.uri ? watch(`yt${body.uri.slice(-9)}`) : body.url, chapters: albumChapters.get(key) ?? null });
   }
   if (where === '/match') {
     const { uri, album } = JSON.parse(init.body as string) as { uri: string; album?: string };
@@ -420,6 +423,33 @@ test('with Even music volume on, a song starts at the gain that brings it to the
   assert.equal(await startMusic(guild, channel), null);
   assert.equal(lastPlayed().gain, 1);
   stopMusic(id, 'u1');
+});
+
+test('a whole album in one video says which of its songs is playing, from the chapters that come with its download', async (t) => {
+  const tick = clock(t);
+  const { id, guild, channel } = server();
+  const uri = 'https://www.youtube.com/watch?v=wholealbum1';
+  albumChapters.set(uri, [{ title: 'One', startMs: 0 }, { title: 'Two', startMs: 300_000 }, { title: 'Past the end', startMs: 900_000 }]);
+  t.after(() => albumChapters.delete(uri));
+  addTracks(id, [{ uri, title: 'Reality Awaits (Full Album)', artist: 'Someone', album: '', cover: null, durationMs: 600_000 }], 'u1');
+  assert.equal(await startMusic(guild, channel), null);
+  assert.deepEqual(musicState(id).chapters, [{ title: 'One', startMs: 0 }, { title: 'Two', startMs: 300_000 }], 'one past its end is left out');
+  const line = () => musicCard(id).embeds[0].toJSON().description!;
+  assert.match(line(), /Track 1 of 2: \*\*One\*\*/);
+  tick(301_000);
+  assert.match(line(), /Track 2 of 2: \*\*Two\*\*/);
+  stopMusic(id, 'u1');
+  assert.deepEqual(musicState(id).chapters, [], 'nothing playing, no chapters');
+});
+
+test('chapters are only kept when there are two or more that make sense, and say when they’re new', () => {
+  const uri = 'https://www.youtube.com/watch?v=chaptercheck';
+  assert.equal(keepChapters(uri, 'nope', 0), false);
+  assert.equal(keepChapters(uri, [{ title: 'Only', startMs: 0 }], 0), false);
+  assert.equal(keepChapters(uri, [{ title: 'A', startMs: Number.NaN }, { title: 'B', startMs: -5 }], 0), false);
+  assert.equal(keepChapters(uri, [{ title: 'Second', startMs: 5000 }, { title: '', startMs: 0 }], 0), true);
+  assert.deepEqual(JSON.parse((db.prepare('SELECT chapters FROM music_chapters WHERE uri = ?').get(uri) as { chapters: string }).chapters), [{ title: 'Part 1', startMs: 0 }, { title: 'Second', startMs: 5000 }], 'in order, one without a name numbered');
+  assert.equal(keepChapters(uri, [{ title: 'Second', startMs: 5000 }, { title: '', startMs: 0 }], 0), false, 'the same again isn’t new');
 });
 
 test('the queue stops filling at its limit', () => {

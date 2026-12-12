@@ -189,6 +189,12 @@ db.exec(`
     added_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS music_queue_order ON music_queue (guild_id, pos);
+  -- A video's chapters, by its link: a whole album's songs, each one's name and where it starts, as JSON
+  CREATE TABLE IF NOT EXISTS music_chapters (
+    uri TEXT PRIMARY KEY,
+    chapters TEXT NOT NULL,
+    at INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS sound_panels (
     message_id TEXT PRIMARY KEY,
     guild_id TEXT NOT NULL,
