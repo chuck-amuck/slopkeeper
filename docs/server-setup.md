@@ -129,6 +129,7 @@ Each setting goes by the name Settings and `/setup show` use. They're listed her
 | Music volume | `MUSIC_VOLUME` | 100%, well under the bot's speech |
 | Music drops while people talk | `MUSIC_DUCKS_FOR_PEOPLE` (`false` to turn off) | on |
 | What counts as talking | `MUSIC_DUCKS_FOR` (`talking`, `loud` or `any`) | talking, not background noise |
+| How far music drops | `MUSIC_DUCK_BY` (10 to 100) | 70% quieter, to 30% |
 | Autoplay (also `/music autoplay`) | `MUSIC_AUTOPLAY` | off |
 | Even music volume | `EVEN_MUSIC` (`false` to turn off) | on |
 | Music search | `MUSIC_SEARCH` (`spotify` or `youtube-music`) | Spotify |

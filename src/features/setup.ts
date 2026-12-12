@@ -71,6 +71,7 @@ export const LIMITS = {
   loopSoundDelayMs: [0, 60_000],
   loopTextDelayMs: [0, 60_000],
   musicVolume: [0, 200],
+  musicDuckBy: [10, 100],
   chatDailyLimit: [1, 5000],
 } as const;
 
@@ -152,6 +153,7 @@ export const LABELS: Record<SettingKey, string> = {
   evenMusic: 'Even music volume',
   musicDucksForPeople: 'Music drops while people talk',
   musicDucksFor: 'What counts as talking',
+  musicDuckBy: 'How far music drops',
   musicAutoplay: 'Autoplay',
   musicDjRole: 'Who can control music',
   musicSearch: 'Music search',
@@ -231,6 +233,8 @@ export function show(key: SettingKey, value: unknown): string {
     case 'loopTextVolume':
     case 'musicVolume':
       return `${value}%`;
+    case 'musicDuckBy':
+      return `${value}% quieter`;
     case 'loopRoom':
       return value ? `<#${value}>` : 'off';
     case 'loopEvery':
@@ -330,7 +334,7 @@ export const GROUPS: [string, SettingKey[]][] = [
   ['Free games', ['freeGames', 'freeGamesChannel', 'freeGamesMinRating', 'freeGamesTaste', 'freeGamesMultiplayer', 'freeGamesUnlisted']],
   ['Sounds', ['soundVolume', 'evenVolume']],
   ['Join sounds', ['joinSounds', 'ttsGreet', 'ttsGreeting', 'joinSoundDelayMs', 'joinSoundCooldownMin']],
-  ['Music', ['musicVolume', 'musicDucksForPeople', 'musicDucksFor', 'musicAutoplay', 'evenMusic']],
+  ['Music', ['musicVolume', 'musicDucksForPeople', 'musicDucksFor', 'musicDuckBy', 'musicAutoplay', 'evenMusic']],
   ['Music search', ['musicSearch', 'musicSearchFallback']],
   ['Text to speech', ['tts', 'ttsVoice', 'ttsEffect', 'ttsVolume', 'ttsSpeed', 'ttsPauseMs', 'ttsMaxChars', 'ttsCooldownSec']],
   ['Read chat aloud', ['ttsChannel', 'ttsChannelWho']],

@@ -114,6 +114,8 @@ export const DEFAULTS = {
   musicDucksForPeople: process.env.MUSIC_DUCKS_FOR_PEOPLE !== 'false',
   // What counts as people talking: any sound, talking (not background noise) or only loud talking. src/talkLevel.ts
   musicDucksFor: Object.hasOwn(HEARD, process.env.MUSIC_DUCKS_FOR ?? '') ? process.env.MUSIC_DUCKS_FOR! : 'talking',
+  // How far, in percent: 70 leaves it at 30%, as under the bot's speech, and 100 silences it
+  musicDuckBy: num('MUSIC_DUCK_BY', 70),
   // Off until someone turns it on, so the music stops when the queue runs out, as people expect
   musicAutoplay: process.env.MUSIC_AUTOPLAY === 'true',
   // Unset lets everyone control music
@@ -201,6 +203,7 @@ export const DEFAULT_ENV: Partial<Record<SettingKey, string>> = {
   evenMusic: 'EVEN_MUSIC',
   musicDucksForPeople: 'MUSIC_DUCKS_FOR_PEOPLE',
   musicDucksFor: 'MUSIC_DUCKS_FOR',
+  musicDuckBy: 'MUSIC_DUCK_BY',
   musicAutoplay: 'MUSIC_AUTOPLAY',
   musicSearch: 'MUSIC_SEARCH',
   musicSearchFallback: 'MUSIC_SEARCH_FALLBACK',

@@ -279,6 +279,7 @@ export function mixInto(guildId: string, add: (mixer: Mixer) => void) {
   a.mixer.setGroupGain('speech', groupGain('speech', setting(guildId, 'ttsVolume')));
   a.mixer.setGroupGain('music', groupGain('music', setting(guildId, 'musicVolume')));
   a.mixer.setPeopleTalking(a.talking?.on ?? false);
+  a.mixer.setPeopleDucked(peopleDucked(guildId));
   // Before playing, or the mixer would find nothing to mix and end straight away
   add(a.mixer);
   try {
@@ -321,6 +322,14 @@ function timeStart(channel: VoiceBasedChannel, kind: 'sound' | 'speech' | 'music
       trace.end();
     },
   };
+}
+
+/** What music drops to while people talk, as a gain: the server says how far it drops, in percent */
+const peopleDucked = (guildId: string) => 1 - setting(guildId, 'musicDuckBy') / 100;
+
+/** Applies how far music drops while people talk to music already playing */
+export function applyMusicDuck(guildId: string) {
+  audio.get(guildId)?.mixer?.setPeopleDucked(peopleDucked(guildId));
 }
 
 /** Applies the music volume to music already playing */

@@ -195,11 +195,15 @@ test('the channel read aloud has to be one the bot can see', () => {
   assert.equal(setting('speech', 'ttsChannelWho'), 'everyone');
 });
 
-test('what counts as talking is one of three, talking unless changed', () => {
+test('what counts as talking is one of three, talking unless changed, and music drops 70% unless changed', () => {
   const guild = { members: { me: {} } } as never;
   assert.equal(setting('talk-check', 'musicDucksFor'), 'talking');
   for (const value of ['any', 'talking', 'loud']) assert.deepEqual(checkSetting(guild, 'musicDucksFor', value), { value });
   assert.match((checkSetting(guild, 'musicDucksFor', 'loudest') as { error: string }).error, /only loud talking/);
+  assert.equal(setting('talk-check', 'musicDuckBy'), 70, 'to 30%, as under the bot');
+  assert.deepEqual(checkSetting(guild, 'musicDuckBy', 100), { value: 100 });
+  assert.ok('error' in checkSetting(guild, 'musicDuckBy', 5), 'too little to notice');
+  assert.ok('error' in checkSetting(guild, 'musicDuckBy', 101));
 });
 
 test('the greeting has to have words, and stay short', () => {

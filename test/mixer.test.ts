@@ -409,6 +409,31 @@ test('music drops while people in the call talk, and comes back up more slowly a
   assert.ok(back >= 40 && back <= 60, `back up over about a second, took ${back} frames`);
 });
 
+test('music drops as far as the server set while people talk, and to the lower of that and the bot’s under both', { skip: !hasFfmpeg }, async () => {
+  const mixer = new Mixer(1, 12);
+  const { peaks, done } = record(mixer);
+  const stop = mixer.add(steady('people-set-music.wav', 1000, 4), 1, undefined, { group: 'music', lasting: true });
+  mixer.setPeopleDucked(NaN);
+  assert.equal((mixer as unknown as { peopleDucked: number }).peopleDucked, 0.3, 'a host default that isn’t a number keeps 30%');
+  mixer.setPeopleDucked(0.6);
+  await sleep(300);
+  mixer.setPeopleTalking(true);
+  await sleep(500);
+  assert.ok(near(peaks.at(-1), 600), `down to 60% while they talk, got ${peaks.at(-1)}`);
+  mixer.setGroupGain('speech', 0);
+  mixer.add(tone('people-set-line.wav', 440, 0.6), 1, undefined, { group: 'speech' });
+  await sleep(500);
+  assert.ok(near(peaks.at(-1), 300), `down to the bot’s 30% while its line is said too, got ${peaks.at(-1)}`);
+  await sleep(1300);
+  assert.ok(near(peaks.at(-1), 600), `back to 60% once it’s said, as they’re still talking, got ${peaks.at(-1)}`);
+  // Changed while they talk, it follows at once
+  mixer.setPeopleDucked(0);
+  await sleep(500);
+  assert.ok(near(peaks.at(-1), 0), `silent when set to drop all the way, got ${peaks.at(-1)}`);
+  stop();
+  await done;
+});
+
 test('lists what’s playing once per sound, leaving out the music, and stops one of them', { skip: !hasFfmpeg }, async () => {
   const mixer = new Mixer(0.5, 12);
   const { done } = record(mixer);

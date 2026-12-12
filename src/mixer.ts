@@ -13,7 +13,8 @@ const MAX_LEAD_MS = 60;
 const START_BYTES = FRAME_BYTES * 4;
 // Frames mixed are counted together, once a second
 const FRAMES_COUNTED_TOGETHER = 50;
-// Music drops to this while someone's line is spoken, easing down and back up over a few frames
+// Music drops to this while the bot's line is spoken, easing down and back up over a few frames. While people in the call
+// talk it drops to what the server set, 30% unless changed
 const DUCKED = 0.3;
 const DUCK_STEP = 0.05;
 // After people talking in the call, it comes back up over about a second instead, as they may well carry on
@@ -364,6 +365,8 @@ export class Mixer extends Readable {
   private duck = 1;
   /** Whether people in the call are talking, which music drops under too */
   private peopleTalking = false;
+  /** What music drops to while people talk, where 1 leaves it as it is */
+  private peopleDucked = DUCKED;
   /** Whether music was last turned down for people talking, rather than for the bot */
   private duckedForPeople = false;
   /** How far the whole mix is turned down to keep it under the ceiling, 1 when it isn't */
@@ -467,6 +470,12 @@ export class Mixer extends Readable {
     this.peopleTalking = talking;
   }
 
+  /** What music drops to while people talk, from 0 (silent) to 1 (not at all), including while they already are */
+  setPeopleDucked(level: number) {
+    // A host default that isn't a number keeps the usual 30%
+    this.peopleDucked = Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : DUCKED;
+  }
+
   /** Changes the volume of a group, including what's already playing */
   setGroupGain(group: NonNullable<VoiceOptions['group']>, gain: number) {
     this.groupGains.set(group, gain);
@@ -523,12 +532,13 @@ export class Mixer extends Readable {
     const sum = new Int32Array(FRAME_BYTES / 2);
     let heard = false;
     const speaking = this.voices.some((v) => v.group === 'speech' && v.heard);
-    if (speaking || this.peopleTalking) {
-      // Once for people, it stays that way until it's all the way back up, even if a line of the bot's outlasts them
-      if (this.peopleTalking) this.duckedForPeople = true;
-      this.duck = Math.max(DUCKED, this.duck - DUCK_STEP);
-    } else {
-      this.duck = Math.min(1, this.duck + (this.duckedForPeople ? PEOPLE_RELEASE_STEP : DUCK_STEP));
+    // Under both, the lower of the two
+    const target = Math.min(speaking ? DUCKED : 1, this.peopleTalking ? this.peopleDucked : 1);
+    // Once for people, it stays that way until it's all the way back up, even if a line of the bot's outlasts them
+    if (this.peopleTalking && this.peopleDucked < 1) this.duckedForPeople = true;
+    if (this.duck > target) this.duck = Math.max(target, this.duck - DUCK_STEP);
+    else {
+      this.duck = Math.min(target, this.duck + (this.duckedForPeople ? PEOPLE_RELEASE_STEP : DUCK_STEP));
       if (this.duck === 1) this.duckedForPeople = false;
     }
     const mix = (chunk: Buffer, voice: Source, fade?: 'in' | 'out') => {
