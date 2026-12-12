@@ -37,6 +37,8 @@ export interface VoiceOptions {
   lasting?: boolean;
   /** Starts this far in, to carry on after a pause */
   startMs?: number;
+  /** Ends this far in, rather than at the end of the file, as one song of a whole album in one video does */
+  endMs?: number;
   /** With `loop`: starts a fresh copy this often, layered over the ones still playing, rather than looping without a gap */
   everyMs?: number;
   /** Sounds, speech and music each have a volume that can change while they play */
@@ -157,7 +159,9 @@ class Voice implements Source {
     this.group = options.group ?? 'sound';
     const loop = this.loop ? ['-stream_loop', '-1'] : [];
     const start = options.startMs ? ['-ss', (options.startMs / 1000).toFixed(3)] : [];
-    this.proc = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', ...loop, ...start, '-i', file, '-f', 's16le', '-ar', '48000', '-ac', '2', 'pipe:1'], {
+    // How long it plays from where it starts, so it ends there by itself, as at the end of a file
+    const until = options.endMs ? ['-t', (Math.max(0, options.endMs - (options.startMs ?? 0)) / 1000).toFixed(3)] : [];
+    this.proc = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', ...loop, ...start, '-i', file, ...until, '-f', 's16le', '-ar', '48000', '-ac', '2', 'pipe:1'], {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     this.pcm = this.proc.stdout!;
@@ -403,7 +407,7 @@ export class Mixer extends Readable {
       if (shown) this.emit('playing');
     };
     // A library sound played whole is kept decoded: not music, a loop, a resume, or speech, which is a new file each time
-    const keepAs = !options.loop && !options.lasting && !options.startMs && !options.spoken && (options.group ?? 'sound') === 'sound' ? decodedKey(file) : null;
+    const keepAs = !options.loop && !options.lasting && !options.startMs && !options.endMs && !options.spoken && (options.group ?? 'sound') === 'sound' ? decodedKey(file) : null;
     const pcm = keepAs ? decodedOf(keepAs) : undefined;
     const voice =
       options.loop && options.everyMs

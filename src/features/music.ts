@@ -514,55 +514,82 @@ const spotifySong = (row: QueueRow) => ({ uri: row.uri, title: row.title, artist
 class TurnedDown extends Error {}
 
 /** One of a video's chapters: a song of a whole album uploaded as one video */
-export interface Chapter {
+interface Chapter {
   title: string;
   startMs: number;
 }
-// Chapters of videos nobody has played or added in this long are let go
-const CHAPTERS_KEPT_MS = 90 * 24 * 3600_000;
 const MOST_CHAPTERS = 100;
+// One song of a whole album in one video is queued as the video's link at where the song starts, which opens YouTube there too
+const PART = /^(https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11})&t=(\d+)$/;
 
-/**
- * Keeps the chapters the music container found for a link, if it found at least two that make sense. Returns whether
- * they're new, so what's shown can follow
- */
-export function keepChapters(uri: string, found: unknown, durationMs: number): boolean {
-  if (!Array.isArray(found)) return false;
+/** Where one song of a whole album in one video starts in it, for a queued song that's one */
+export function partOf(uri: string): { video: string; startMs: number } | null {
+  const part = PART.exec(uri);
+  return part ? { video: part[1], startMs: Number(part[2]) * 1000 } : null;
+}
+
+/** A video's chapters as its songs, each starting on a whole second, or none for fewer than two that make sense */
+export function chaptersFrom(found: unknown, durationMs: number): Chapter[] {
+  if (!Array.isArray(found) || !(durationMs > 0)) return [];
+  const starts = new Set<number>();
   const chapters = found
     .slice(0, MOST_CHAPTERS)
-    .filter((c): c is { title: unknown; startMs: number } => !!c && typeof c === 'object' && Number.isFinite(c.startMs) && c.startMs >= 0 && (!durationMs || c.startMs < durationMs))
+    .filter((c): c is { title?: unknown; startMs: number } => !!c && typeof c === 'object' && Number.isFinite(c.startMs) && c.startMs >= 0)
     .sort((a, b) => a.startMs - b.startMs)
+    .map((c) => ({ title: c.title, startMs: Math.round(c.startMs / 1000) * 1000 }))
+    // A second at least, as a song
+    .filter((c) => c.startMs < durationMs - 1000)
+    .filter((c) => !starts.has(c.startMs) && starts.add(c.startMs))
     // Numbered in the album's order, for one with no name
-    .map((c, n) => ({ title: String(c.title ?? '').trim().slice(0, 200) || `Part ${n + 1}`, startMs: Math.round(c.startMs) }));
-  if (chapters.length < 2) return false;
-  const json = JSON.stringify(chapters);
-  const was = db.prepare('SELECT chapters FROM music_chapters WHERE uri = ?').get(uri) as { chapters: string } | undefined;
-  db.prepare('INSERT INTO music_chapters (uri, chapters, at) VALUES (?, ?, ?) ON CONFLICT(uri) DO UPDATE SET chapters = excluded.chapters, at = excluded.at').run(uri, json, Date.now());
-  db.prepare('DELETE FROM music_chapters WHERE at < ?').run(Date.now() - CHAPTERS_KEPT_MS);
-  return was?.chapters !== json;
+    .map((c, n) => ({ title: String(c.title ?? '').trim().slice(0, 300) || `Part ${n + 1}`, startMs: c.startMs }));
+  return chapters.length >= 2 ? chapters : [];
 }
 
-/** A link's chapters, in order, or none */
-export function chaptersOf(uri: string): Chapter[] {
-  const row = db.prepare('SELECT chapters FROM music_chapters WHERE uri = ?').get(uri) as { chapters: string } | undefined;
-  if (!row) return [];
-  try {
-    return JSON.parse(row.chapters) as Chapter[];
-  } catch {
-    return [];
-  }
+/** A whole album in one video as its songs, each queued like any other: the album is the video's title */
+function albumTracks(video: string, chapters: Chapter[], whole: { title: string; artist: string; cover: string | null; durationMs: number }): Track[] {
+  const link = `https://www.youtube.com/watch?v=${video}`;
+  return chapters.map((c, n) => ({
+    uri: `${link}&t=${c.startMs / 1000}`,
+    title: c.title,
+    artist: whole.artist,
+    album: whole.title,
+    cover: whole.cover,
+    durationMs: (chapters[n + 1]?.startMs ?? whole.durationMs) - c.startMs,
+  }));
 }
 
-/** Which of the chapters `ms` is in, counted from 0 */
-export const chapterAt = (chapters: Chapter[], ms: number) => Math.max(0, chapters.findLastIndex((c) => c.startMs <= ms));
+/**
+ * Puts a queued whole album video's songs in its place, as its download says what they are, for a video from a playlist.
+ * The first keeps the video's place in the queue, and its id, so it can be the song playing. Returns them as queued, or none
+ */
+function splitIntoTracks(row: QueueRow, chapters: Chapter[], durationMs: number): QueueRow[] {
+  const video = videoOf(row.uri);
+  if (!video || partOf(row.uri) || !chapters.length) return [];
+  const rows = queueOf(row.guild_id);
+  const at = rows.findIndex((r) => r.id === row.id);
+  if (at < 0) return [];
+  const tracks = albumTracks(video, chapters, { title: row.title, artist: row.artist, cover: row.cover, durationMs: durationMs || row.duration_ms });
+  const step = ((rows[at + 1]?.pos ?? row.pos + 1) - row.pos) / tracks.length;
+  const ids = [row.id];
+  transaction(() => {
+    const [first, ...rest] = tracks;
+    db.prepare('UPDATE music_queue SET uri = ?, title = ?, artist = ?, album = ?, duration_ms = ? WHERE id = ?').run(first.uri, first.title, first.artist, first.album, first.durationMs, row.id);
+    const insert = db.prepare('INSERT INTO music_queue (guild_id, pos, uri, title, artist, album, cover, duration_ms, added_by, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    rest.forEach((t, n) => ids.push(Number(insert.run(row.guild_id, row.pos + step * (n + 1), t.uri, t.title, t.artist, t.album, t.cover, t.durationMs, row.added_by, row.added_at).lastInsertRowid)));
+    renumber(row.guild_id);
+  });
+  const queued = new Map(queueOf(row.guild_id).map((r) => [r.id, r]));
+  return ids.flatMap((id) => queued.get(id) ?? []);
+}
 
 /** The audio for a song: a file the music container downloaded, with where it came from, or why there isn't one */
-async function fetchAudio(row: QueueRow, trace?: perf.Trace, retried = false): Promise<{ file: string; source: string; url: string | null } | { missing: string }> {
+async function fetchAudio(row: QueueRow, trace?: perf.Trace, retried = false): Promise<{ file: string; source: string; url: string | null; chapters?: Chapter[]; durationMs?: number } | { missing: string }> {
   // An upload is here already
   const uploaded = uploadedName(row.uri);
   if (uploaded) return existsSync(fileOf(uploaded)) ? { file: fileOf(uploaded), source: 'file', url: null } : { missing: 'The uploaded file is gone.' };
   const asked = performance.now();
-  const answer = await askYoutube('/fetch', row.uri.startsWith('spotify:') ? spotifySong(row) : { url: row.uri }, trace);
+  // One song of a whole album in one video is the video's download
+  const answer = await askYoutube('/fetch', row.uri.startsWith('spotify:') ? spotifySong(row) : { url: partOf(row.uri)?.video ?? row.uri }, trace);
   // The music container says when it had the song already
   if (answer.missing) return { missing: answer.missing };
   const kept = answer.kept === true;
@@ -573,9 +600,11 @@ async function fetchAudio(row: QueueRow, trace?: perf.Trace, retried = false): P
   // A file the container let go of just after answering is fetched again first
   if (!existsSync(path.join(config.musicAudioDir, answer.file)) && !retried) return fetchAudio(row, trace, true);
   if (!existsSync(path.join(config.musicAudioDir, answer.file))) throw new Unreadable(`The music player downloaded ${row.title}, but the bot can’t see its files (MUSIC_AUDIO_DIR), so the music paused.`);
-  // A video from a playlist only says what its chapters are once it's downloaded
-  if (!row.uri.startsWith('spotify:') && keepChapters(row.uri, answer.chapters, row.duration_ms)) cardChanged(row.guild_id);
-  return { file: path.join(config.musicAudioDir, answer.file), source: String(answer.source ?? 'youtube'), url: typeof answer.url === 'string' ? answer.url : null };
+  const file = { file: path.join(config.musicAudioDir, answer.file), source: String(answer.source ?? 'youtube'), url: typeof answer.url === 'string' ? answer.url : null };
+  // A whole album's video says what its songs are, for one queued from a playlist before anyone knew
+  const durationMs = Number(answer.durationMs) || row.duration_ms;
+  const chapters = videoOf(row.uri) && !partOf(row.uri) ? chaptersFrom(answer.chapters, durationMs) : [];
+  return chapters.length ? { ...file, chapters, durationMs } : file;
 }
 
 /** A song the music container has, in a folder the bot can't read */
@@ -607,6 +636,8 @@ function fetchNext(guildId: string) {
     void fetchShared(row)
       .then((found) => {
         if ('missing' in found) console.error(`Music: couldn’t find ${row.title} ahead of its turn: ${found.missing}`);
+        // A whole album's video becomes its songs before its turn. One already playing is left as it is
+        if ('chapters' in found && found.chapters && sessions.get(guildId)?.current.id !== row.id && splitIntoTracks(row, found.chapters, found.durationMs ?? 0).length) cardChanged(guildId);
         // Read for levelling now, so it starts without that wait when its turn comes
         if ('file' in found && setting(guildId, 'evenMusic')) void songLevel(found.file);
         // Autoplay knows the video a Spotify song was matched to before it plays
@@ -726,7 +757,7 @@ export async function startMusic(guild: Guild, channel: VoiceBasedChannel): Prom
 /** Plays the current song from `fromMs`, from YouTube or SoundCloud */
 async function playCurrent(s: Session, fromMs = 0): Promise<string | null> {
   const turn = ++s.turn;
-  const row = s.current;
+  let row = s.current;
   s.phase = 'starting';
   cardChanged(s.guild.id);
   stopAudioOf(s);
@@ -775,6 +806,17 @@ async function playCurrent(s: Session, fromMs = 0): Promise<string | null> {
     cardChanged(s.guild.id);
     return null;
   }
+  // A whole album's video plays as its songs, from the one it had got to, as after a restart. Those before it were heard
+  if (found.chapters) {
+    const tracks = splitIntoTracks(row, found.chapters, found.durationMs ?? 0);
+    const n = Math.max(0, tracks.findLastIndex((t) => partOf(t.uri)!.startMs <= fromMs));
+    if (tracks.length) {
+      for (const heard of tracks.slice(0, n)) db.prepare('DELETE FROM music_queue WHERE id = ?').run(heard.id);
+      fromMs -= partOf(tracks[n].uri)!.startMs;
+      row = s.current = tracks[n];
+      cardChanged(s.guild.id);
+    }
+  }
   // Levelled to the others once it's been read, which a song fetched ahead already has been, and which takes well under a
   // second for one that wasn't
   const gain = setting(s.guild.id, 'evenMusic') ? await songMultiplier(found.file, groupGain('music', setting(s.guild.id, 'musicVolume'))) : 1;
@@ -803,7 +845,11 @@ async function playCurrent(s: Session, fromMs = 0): Promise<string | null> {
       console.error('Couldn’t note a song for Stats:', err);
     }
   };
-  const stop = channel ? await playLong(channel, found.file, (byItself, failed) => onSongEnd(s, turn, byItself, failed), fromMs, heard, gain) : 'That voice channel is gone.';
+  // One song of a whole album in one video plays its part of it
+  const part = partOf(row.uri);
+  const stop = channel
+    ? await playLong(channel, found.file, (byItself, failed) => onSongEnd(s, turn, byItself, failed), (part?.startMs ?? 0) + fromMs, heard, gain, part ? part.startMs + row.duration_ms : undefined)
+    : 'That voice channel is gone.';
   if (s.turn !== turn) {
     if (typeof stop !== 'string') stop();
     return null;
@@ -1588,8 +1634,12 @@ async function lookUp(url: string, shuffle = false): Promise<{ name: string; tra
   const title = String(answer.title ?? 'Untitled').slice(0, 300);
   const cover = typeof answer.cover === 'string' && /^https:\/\/(i\.ytimg\.com|i1\.sndcdn\.com)\//.test(answer.cover) ? answer.cover : null;
   const track: Track = { uri: String(answer.url ?? url), title, artist: String(answer.artist ?? '').slice(0, 300), album: '', cover, durationMs: Number(answer.durationMs) || 0 };
-  keepChapters(track.uri, answer.chapters, track.durationMs);
-  return { name: track.artist ? `${title} by ${track.artist}` : title, tracks: [track] };
+  const name = track.artist ? `${title} by ${track.artist}` : title;
+  // A whole album in one video, with chapters, is queued as its songs, as the album would be
+  const video = videoOf(track.uri);
+  const chapters = video ? chaptersFrom(answer.chapters, track.durationMs) : [];
+  if (video && chapters.length) return { name, tracks: albumTracks(video, chapters, { title, artist: track.artist, cover, durationMs: track.durationMs }) };
+  return { name, tracks: [track] };
 }
 
 /** Adds what was typed and says what happened. `shuffle` picks an album's or playlist's songs at random. Throws SpotifyError with a message for the user */
@@ -1654,8 +1704,6 @@ export function musicState(guildId: string) {
     via: s?.via ?? null,
     /** The song Autoplay's songs are like, for their heading */
     autoplayLike: s?.autoplayFrom?.title ?? null,
-    /** The song playing's chapters, when it's a whole album in one video, so each of its songs can be shown and jumped to */
-    chapters: s ? chaptersOf(s.current.uri) : [],
   };
 }
 
@@ -1671,13 +1719,6 @@ function songLink(uri: string): string | null {
 }
 
 const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
-
-/** Which of a whole album's songs is playing, for the card */
-function trackLine(chapters: Chapter[], at: number): string | null {
-  if (!chapters.length) return null;
-  const n = chapterAt(chapters, at);
-  return `Track ${n + 1} of ${chapters.length}: **${cut(chapters[n].title, 100)}**`;
-}
 
 /** The music card: what's playing and how far in, a page of what's next, and buttons to control it */
 export function musicCard(guildId: string, page = 0) {
@@ -1703,7 +1744,7 @@ export function musicCard(guildId: string, page = 0) {
       .setAuthor({ name: s.phase === 'paused' ? '⏸ Paused' : s.phase === 'starting' ? '⏳ Starting' : '▶ Now playing' })
       .setTitle(cut(song.title, 256))
       .setURL(songLink(song.uri))
-      .setDescription([`${cut(song.artist, 200)} · ${time(song.duration_ms)}`, trackLine(state.chapters, at), progress, state.note && `-# ${state.note}`].filter(Boolean).join('\n'));
+      .setDescription([`${cut(song.artist, 200)} · ${time(song.duration_ms)}`, progress, state.note && `-# ${state.note}`].filter(Boolean).join('\n'));
     if (song.cover) embed.setThumbnail(song.cover);
   } else {
     const idle = rows.length ? 'Not playing. ▶ starts the queue in your voice channel.' : 'The queue is empty. Add songs with /music play.';
@@ -1845,7 +1886,6 @@ const redraws = new Map<string, NodeJS.Timeout>();
 /** Redraws the server's live card and its panels soon, once whatever changed has settled, and tells the web UI at once */
 function cardChanged(guildId: string) {
   feeds.music.changed(guildId);
-  followTracks(guildId);
   if (redraws.has(guildId)) return;
   const timer = setTimeout(() => {
     redraws.delete(guildId);
@@ -1853,26 +1893,6 @@ function cardChanged(guildId: string) {
   }, CARD_DELAY_MS);
   timer.unref();
   redraws.set(guildId, timer);
-}
-
-/** For each server, the redraw waiting for the next of a whole album's songs to start */
-const trackTimers = new Map<string, NodeJS.Timeout>();
-
-/** Redraws the card as the next of a whole album's songs starts, while it plays. Any change to the music sets it again */
-function followTracks(guildId: string) {
-  clearTimeout(trackTimers.get(guildId));
-  trackTimers.delete(guildId);
-  const s = sessions.get(guildId);
-  if (s?.phase !== 'playing') return;
-  const at = positionOf(s);
-  const next = chaptersOf(s.current.uri).find((c) => c.startMs > at);
-  if (!next) return;
-  const timer = setTimeout(() => {
-    trackTimers.delete(guildId);
-    cardChanged(guildId);
-  }, next.startMs - at + 500);
-  timer.unref();
-  trackTimers.set(guildId, timer);
 }
 
 /** Redraws the cards when something they show changed outside the music, like its volume */

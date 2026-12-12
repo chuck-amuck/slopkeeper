@@ -24,7 +24,8 @@ import {
   moveTrack,
   music,
   musicCard,
-  keepChapters,
+  chaptersFrom,
+  partOf,
   keepTrack,
   musicState,
   onStatus,
@@ -170,6 +171,10 @@ mock.method(globalThis, 'fetch', async (url: string, init: RequestInit = {}) => 
       // A link that isn't a YouTube video doesn't get in, whatever the container says
       songs.push({ url: 'https://evil.test/x', title: 'Bad', artist: '', durationMs: 1, cover: '' });
       return Response.json({ playlist: true, title: 'Road Trip', songs, skipped: Number(new URL(link).searchParams.get('skipped') ?? 0), more: size > count });
+    }
+    if (link.includes('wholealbum')) {
+      const chapters = [{ title: 'One', startMs: 0 }, { title: '', startMs: 300_400 }, { title: 'Three', startMs: 550_000 }];
+      return Response.json({ url: link, title: 'An Album (Full Album)', artist: 'Someone', durationMs: 600_000, cover: 'https://i.ytimg.com/vi/abc/hqdefault.jpg', chapters });
     }
     return Response.json({ url: link, title: 'A Video', artist: 'Someone', durationMs: 61_000, cover: 'https://i.ytimg.com/vi/abc/hqdefault.jpg' });
   }
@@ -425,31 +430,76 @@ test('with Even music volume on, a song starts at the gain that brings it to the
   stopMusic(id, 'u1');
 });
 
-test('a whole album in one video says which of its songs is playing, from the chapters that come with its download', async (t) => {
-  const tick = clock(t);
+test('a whole album in one video, linked, is queued as its songs, each playing its own part of the one download', async (t) => {
+  clock(t);
   const { id, guild, channel } = server();
-  const uri = 'https://www.youtube.com/watch?v=wholealbum1';
-  albumChapters.set(uri, [{ title: 'One', startMs: 0 }, { title: 'Two', startMs: 300_000 }, { title: 'Past the end', startMs: 900_000 }]);
-  t.after(() => albumChapters.delete(uri));
-  addTracks(id, [{ uri, title: 'Reality Awaits (Full Album)', artist: 'Someone', album: '', cover: null, durationMs: 600_000 }], 'u1');
+  const link = 'https://www.youtube.com/watch?v=wholealbum1';
+  assert.match(await queueFrom(id, link, 'u1', false), /3 songs from \*\*An Album \(Full Album\) by Someone\*\*/);
+  assert.deepEqual(
+    queueOf(id).map((r) => [r.uri, r.title, r.artist, r.album, r.duration_ms]),
+    [
+      [`${link}&t=0`, 'One', 'Someone', 'An Album (Full Album)', 300_000],
+      [`${link}&t=300`, 'Part 2', 'Someone', 'An Album (Full Album)', 250_000],
+      [`${link}&t=550`, 'Three', 'Someone', 'An Album (Full Album)', 50_000],
+    ],
+    'in order, on whole seconds, one without a name numbered, the last to the end of the video',
+  );
   assert.equal(await startMusic(guild, channel), null);
-  assert.deepEqual(musicState(id).chapters, [{ title: 'One', startMs: 0 }, { title: 'Two', startMs: 300_000 }], 'one past its end is left out');
-  const line = () => musicCard(id).embeds[0].toJSON().description!;
-  assert.match(line(), /Track 1 of 2: \*\*One\*\*/);
-  tick(301_000);
-  assert.match(line(), /Track 2 of 2: \*\*Two\*\*/);
+  assert.equal(fetched.at(-1), link, 'the video is what’s downloaded, for every song of it');
+  assert.deepEqual(lastPlayed().options, { group: 'music', lasting: true, endMs: 300_000 });
+  lastPlayed().end();
+  await sleep(5);
+  assert.deepEqual(titles(id), ['Part 2', 'Three']);
+  assert.deepEqual(lastPlayed().options, { group: 'music', lasting: true, startMs: 300_000, endMs: 550_000 }, 'the next song, from where it starts in the video');
+  assert.equal(await seekMusic(id, 60_000), null);
+  assert.deepEqual(lastPlayed().options, { group: 'music', lasting: true, startMs: 360_000, endMs: 550_000 }, 'a jump is within the song');
+  assert.equal(musicState(id).positionMs, 60_000);
   stopMusic(id, 'u1');
-  assert.deepEqual(musicState(id).chapters, [], 'nothing playing, no chapters');
+  clearQueue(id, 'u1');
 });
 
-test('chapters are only kept when there are two or more that make sense, and say when they’re new', () => {
-  const uri = 'https://www.youtube.com/watch?v=chaptercheck';
-  assert.equal(keepChapters(uri, 'nope', 0), false);
-  assert.equal(keepChapters(uri, [{ title: 'Only', startMs: 0 }], 0), false);
-  assert.equal(keepChapters(uri, [{ title: 'A', startMs: Number.NaN }, { title: 'B', startMs: -5 }], 0), false);
-  assert.equal(keepChapters(uri, [{ title: 'Second', startMs: 5000 }, { title: '', startMs: 0 }], 0), true);
-  assert.deepEqual(JSON.parse((db.prepare('SELECT chapters FROM music_chapters WHERE uri = ?').get(uri) as { chapters: string }).chapters), [{ title: 'Part 1', startMs: 0 }, { title: 'Second', startMs: 5000 }], 'in order, one without a name numbered');
-  assert.equal(keepChapters(uri, [{ title: 'Second', startMs: 5000 }, { title: '', startMs: 0 }], 0), false, 'the same again isn’t new');
+test('a whole album video from a playlist becomes its songs once its download says what they are', async (t) => {
+  clock(t);
+  const { id, guild, channel } = server();
+  const link = 'https://www.youtube.com/watch?v=playlistalb';
+  albumChapters.set(link, [
+    { title: 'One', startMs: 0 },
+    { title: 'Two', startMs: 200_000 },
+    { title: 'Past the end', startMs: 900_000 },
+  ]);
+  t.after(() => albumChapters.delete(link));
+  addTracks(id, [{ uri: link, title: 'Whole Album', artist: 'Someone', album: '', cover: null, durationMs: 400_000 }, song(9)], 'u1');
+  assert.equal(await startMusic(guild, channel), null);
+  assert.deepEqual(
+    queueOf(id).map((r) => [r.uri, r.title, r.album, r.duration_ms]),
+    [
+      [`${link}&t=0`, 'One', 'Whole Album', 200_000],
+      [`${link}&t=200`, 'Two', 'Whole Album', 200_000],
+      ['spotify:track:0000000000000000000009', 'Song 9', 'Album', 200_000],
+    ],
+    'in its place, ahead of what came after it',
+  );
+  assert.deepEqual(lastPlayed().options, { group: 'music', lasting: true, endMs: 200_000 }, 'playing the first of them');
+  assert.equal(musicState(id).phase, 'playing');
+  stopMusic(id, 'u1');
+  clearQueue(id, 'u1');
+});
+
+test('a video’s chapters only count as songs when there are two or more that make sense', () => {
+  assert.deepEqual(chaptersFrom('nope', 60_000), []);
+  assert.deepEqual(chaptersFrom([{ title: 'Only', startMs: 0 }], 60_000), []);
+  assert.deepEqual(chaptersFrom([{ title: 'A', startMs: Number.NaN }, { title: 'B', startMs: -5 }], 60_000), []);
+  assert.deepEqual(chaptersFrom([{ title: 'A', startMs: 0 }, { title: 'B', startMs: 5000 }], 0), [], 'nor without the video’s length');
+  assert.deepEqual(
+    chaptersFrom([{ title: 'Later', startMs: 5400 }, { title: 'First', startMs: 0 }, { title: 'Same second', startMs: 5200 }, { title: 'At the very end', startMs: 59_500 }], 60_000),
+    [
+      { title: 'First', startMs: 0 },
+      { title: 'Same second', startMs: 5000 },
+    ],
+    'in order, on whole seconds, one per second, none in the last second',
+  );
+  assert.equal(partOf('https://www.youtube.com/watch?v=wholealbum1&t=300')?.startMs, 300_000);
+  assert.equal(partOf('https://www.youtube.com/watch?v=wholealbum1'), null);
 });
 
 test('the queue stops filling at its limit', () => {

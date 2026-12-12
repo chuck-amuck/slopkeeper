@@ -194,11 +194,6 @@ export function renderMusic(main) {
     can: canSeek,
     jump: jumpTo,
   });
-  // A whole album in one video: which of its songs is playing, and all of them, each to jump to
-  const nowTrack = el('div', { className: 'now-chapter', hidden: true });
-  const trackList = el('ol', { className: 'chapter-list' });
-  const tracks = el('details', { className: 'now-chapters', hidden: true }, el('summary', {}, 'Tracks'), trackList);
-  let shownTracks = '';
   const progress = songBar.node;
 
   // The channel is Play in's, on the card. The music's volume is the only one here
@@ -238,8 +233,7 @@ export function renderMusic(main) {
   const now = el(
     'section',
     { className: 'card music now' },
-    el('div', { className: 'now-main' }, nowCover, el('div', { className: 'now-text' }, nowTitle, nowArtist, nowTrack, nowNote), progress),
-    tracks,
+    el('div', { className: 'now-main' }, nowCover, el('div', { className: 'now-text' }, nowTitle, nowArtist, nowNote), progress),
     // Where it plays and how loud, at the right of the controls as music apps have them. On a phone, a row of their own
     el('div', { className: 'toolbar now-controls' }, playButton, skipButton, stopButton, el('div', { className: 'now-where' }, playInPicker(), volumeLabel), el('span', { className: 'now-panels' }, discord.node)),
   );
@@ -783,47 +777,6 @@ export function renderMusic(main) {
     progress.hidden = !song;
     if (!song) return;
     songBar.paint();
-    paintTrack();
-  }
-
-  /** The whole album's list, drawn again only when it's another one */
-  function paintTracks() {
-    const chapters = (data.phase !== 'stopped' && data.chapters) || [];
-    const key = JSON.stringify([data.queue[0]?.uri, chapters]);
-    if (key === shownTracks) return;
-    shownTracks = key;
-    tracks.hidden = nowTrack.hidden = !chapters.length;
-    tracks.querySelector('summary').textContent = `Tracks (${chapters.length})`;
-    trackList.replaceChildren(
-      ...chapters.map((c) =>
-        el(
-          'li',
-          {},
-          el(
-            'button',
-            { type: 'button', className: 'chapter', title: `Jump to ${c.title}`, onclick: () => canSeek() && void jumpTo(c.startMs) },
-            el('span', { className: 'chapter-time' }, time(c.startMs)),
-            el('span', { className: 'chapter-title' }, c.title),
-          ),
-        ),
-      ),
-    );
-    paintTrack();
-  }
-
-  /** Which of them is playing, as it moves along */
-  function paintTrack() {
-    const chapters = (data.phase !== 'stopped' && data.chapters) || [];
-    if (!chapters.length) return;
-    const at = positionNow();
-    const n = Math.max(0, chapters.findLastIndex((c) => c.startMs <= at));
-    nowTrack.textContent = `Track ${n + 1} of ${chapters.length} · ${chapters[n].title}`;
-    trackList.querySelectorAll('.chapter').forEach((b, i) => {
-      b.classList.toggle('current', i === n);
-      if (i === n) b.setAttribute('aria-current', 'true');
-      else b.removeAttribute('aria-current');
-      b.disabled = !canSeek();
-    });
   }
 
   /** `age` is how long ago, in milliseconds, the bot said it, for where the song has got to */
@@ -862,7 +815,6 @@ export function renderMusic(main) {
     nowNote.textContent = data.note ?? '';
     nowNote.hidden = !data.note;
     followMusic();
-    paintTracks();
     paintProgress();
     paintControls();
     paintQueue();

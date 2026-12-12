@@ -367,6 +367,18 @@ test('music drops under speech and comes back up after', { skip: !hasFfmpeg }, a
   await done;
 });
 
+test('a long file can play just a part of itself, and ends at the end of that part', { skip: !hasFfmpeg }, async () => {
+  const mixer = new Mixer(1, 12);
+  const { peaks, done } = record(mixer);
+  let ended: boolean | undefined;
+  mixer.add(steady('part-of.wav', 1000, 3), 1, (byItself) => (ended = byItself), { group: 'music', lasting: true, startMs: 1000, endMs: 1600 });
+  await done;
+  const heard = peaks.filter((p) => near(p, 1000)).length;
+  // 600 ms is 30 frames, give or take the one each end fades over
+  assert.ok(heard >= 28 && heard <= 31, `about 600 ms of it, got ${heard} frames`);
+  assert.equal(ended, true, 'it ends by itself, as a song does, so the next one plays');
+});
+
 test('sounds piling up are held under full scale instead of clipping, and the mix comes back up after', { skip: !hasFfmpeg }, async () => {
   const mixer = new Mixer(1, 12);
   const { peaks, done } = record(mixer);
