@@ -236,7 +236,10 @@ export function renderMusic(main) {
     el('div', { className: 'toolbar now-controls' }, playButton, skipButton, stopButton, el('div', { className: 'now-where' }, playInPicker(), volumeLabel), el('span', { className: 'now-panels' }, discord.node)),
   );
   // Kept up with a change from the Volume button or anywhere else, apart from while it's being dragged or typed in
-  followWhenIdle('volumes', volumeLabel, () => [volumeLabel], (levels) => levels.music !== null && volume.set(levels.music));
+  followWhenIdle('volumes', volumeLabel, () => [volumeLabel], (levels) => {
+    if (levels.most?.music) volume.setMax(levels.most.music);
+    if (levels.music !== null) volume.set(levels.music);
+  });
 
   /** Runs a control, then shows what it changed */
   async function act(action) {

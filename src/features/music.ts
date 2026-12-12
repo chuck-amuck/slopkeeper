@@ -28,7 +28,7 @@ import { feeds } from '../changes.ts';
 import { db, getKv, setKv, transaction } from '../db.ts';
 import { durationOf, hasAudio, tagsOf } from '../discordSounds.ts';
 import * as perf from '../perf.ts';
-import { idSetting, setSetting, setting } from '../settings.ts';
+import { idSetting, mostVolume, setSetting, setting } from '../settings.ts';
 import { coverFor, isShortLink, MOST_FROM_LINK, myPlaylists, parseLink, pick, playlistsReady, RateLimited, SpotifyError, tracksFor, type Track } from '../spotify.ts';
 import { artistSongsFor, knownTrack, searchReady, searchSongs, searchSource, sourceNames, YTM_ALBUM_REF, ytmAlbumTracks } from '../musicSearch.ts';
 import type { Feature } from '../types.ts';
@@ -1693,7 +1693,7 @@ export function musicCard(guildId: string, page = 0) {
   const loudness = new ActionRowBuilder<ButtonBuilder>().addComponents(
     button('quieter', 'Quieter', '🔉', volume <= 0),
     new ButtonBuilder().setCustomId('music:volume').setLabel(`Volume ${volume}%`).setStyle(ButtonStyle.Secondary).setDisabled(true),
-    button('louder', 'Louder', '🔊', volume >= MOST_VOLUME),
+    button('louder', 'Louder', '🔊', volume >= mostVolume(guildId, 'musicVolume')),
   );
   return { embeds: [embed], components: [controls, more, loudness] };
 }
@@ -1701,7 +1701,6 @@ export function musicCard(guildId: string, page = 0) {
 // The card's volume buttons step by 5% under 50% and 10% from there, about 1 dB a press where people listen, up to
 // /setup's limit
 const volumeStep = (percent: number, louder: boolean) => (louder ? percent >= 50 : percent > 50) ? 10 : 5;
-const MOST_VOLUME = 200;
 
 interface Card {
   client: Client;
@@ -1842,7 +1841,7 @@ async function onCardButton(i: ButtonInteraction<'cached'>) {
     // To the next multiple of the step, so 93% goes to 100% or 90%
     const now = setting(i.guildId, 'musicVolume');
     const step = volumeStep(now, action === 'louder');
-    const next = action === 'louder' ? Math.min(MOST_VOLUME, Math.floor(now / step) * step + step) : Math.max(0, Math.ceil(now / step) * step - step);
+    const next = action === 'louder' ? Math.min(mostVolume(i.guildId, 'musicVolume'), Math.floor(now / step) * step + step) : Math.max(0, Math.ceil(now / step) * step - step);
     setSetting(i.guildId, 'musicVolume', next);
     applyMusicVolume(i.guildId);
     logActivity(i.guildId, i.user.id, `Set Music volume to ${next}%`);

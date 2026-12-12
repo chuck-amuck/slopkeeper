@@ -6,7 +6,7 @@ import { PREVIEWED, playingNow, previewVolume } from '../features/voiceAudio.ts'
 import { followDownloads } from '../features/voices.ts';
 import { checkSetting } from '../features/setup.ts';
 import { config } from '../config.ts';
-import { idSetting, setting } from '../settings.ts';
+import { idSetting, mostVolume, setting } from '../settings.ts';
 import { humansIn } from '../util.ts';
 import { type Ask, Refused, plain, readJson, untilGone } from './common.ts';
 import { musicList } from './music.ts';
@@ -64,6 +64,14 @@ export function volumesOf(guild: Guild) {
     music: config.musicUrl ? setting(id, 'musicVolume') : null,
     loopSound: loop && setting(id, 'loopSound') ? setting(id, 'loopVolume') : null,
     loopSpeech: loop && speech && setting(id, 'loopText') ? setting(id, 'loopTextVolume') : null,
+    // How far each slider goes, higher with its Louder switch on
+    most: {
+      sounds: mostVolume(id, 'soundVolume'),
+      speech: mostVolume(id, 'ttsVolume'),
+      music: mostVolume(id, 'musicVolume'),
+      loopSound: mostVolume(id, 'loopVolume'),
+      loopSpeech: mostVolume(id, 'loopTextVolume'),
+    },
   };
 }
 

@@ -6,7 +6,7 @@ import { chatNote, chatNotes, noteOf, setNote } from '../features/chat.ts';
 import { cancelReminder, chatReminders } from '../features/chatReminders.ts';
 import { effects, voices } from '../features/say.ts';
 import { canGiveRole } from '../util.ts';
-import { checkSetting, GROUPS, LABELS, LIMITS, POSTING_CHANNELS, SECTIONS, settingProblems, show, source, STEPS } from '../features/setup.ts';
+import { checkSetting, GROUPS, LABELS, LIMITS, limitsOf, POSTING_CHANNELS, SECTIONS, settingProblems, show, source, STEPS } from '../features/setup.ts';
 import { afterSettingsChanged } from '../features/soundboard.ts';
 import { listSounds } from '../features/soundLibrary.ts';
 import { loopBotStatus, loopSpeechProblem } from '../features/loopRoom.ts';
@@ -29,7 +29,7 @@ function settingList(guild: Guild) {
       value: setting(guild.id, key),
       default: DEFAULTS[key],
       source: source(guild.id, key),
-      limits: LIMITS[key as keyof typeof LIMITS] ?? null,
+      limits: Object.hasOwn(LIMITS, key) ? limitsOf(guild.id, key as keyof typeof LIMITS) : null,
       step: STEPS[key as keyof typeof LIMITS] ?? 1,
     })),
     groups: GROUPS,

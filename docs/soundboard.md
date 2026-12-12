@@ -67,7 +67,7 @@ The web UI isn't limited by the role: anyone who can open it, with its password 
 
 **Even volume** makes a whisper and an air horn play about as loud as each other. Each sound is measured when it's added and turned up or down as it plays, so your file isn't changed. A sound is boosted by 12 dB at most, so a very quiet one can still need `/sound volume`. It's on by default, and Settings' **Even volume** turns it off.
 
-**Soundboard volume** turns every sound up or down at once, including join sounds and the looping room, even mid-sound. Speech has its own **Speech volume**. Both are on the **Volume** button on every page of the web UI, and in Settings.
+**Soundboard volume** turns every sound up or down at once, including join sounds and the looping room, even mid-sound. Speech has its own **Speech volume**. Both are on the **Volume** button on every page of the web UI, and in Settings. They go up to 200%, or 300% with **Sounds up to 300%** or **Speech up to 300%** on in Settings (each volume has its own switch), though past about 200% the mix's limiter holds them back from distorting, so they get flatter more than louder. Turning a switch off brings its volume back down to 200% if it's over.
 
 ## Looping sound room
 
@@ -75,7 +75,7 @@ Pick a voice channel and a sound in the web UI's Settings, under **Looping room*
 
 | Setting | What it does |
 | --- | --- |
-| Loop volume, Looping speech volume | How loud the sound and the speech are. Both start at half, as they never stop. |
+| Loop volume, Looping speech volume | How loud the sound and the speech are. Both start at half, as they never stop, and go up to 200%, or 300% with **Looping sound up to 300%** or **Looping speech up to 300%** on. |
 | Loop every | 0 loops without a gap. A number of seconds, like 0.5, starts a fresh copy that often on top of the last, up to 8 at once. |
 | Looping speech | Up to 500 characters, said over and over in its own voice at the speech speed. **Speech every** spaces it out. |
 | Intro sound | Plays once before the loop, **Intro delay** after someone comes in (250 ms by default). **Sound delay after intro** and **Speech delay after intro** hold each back after it. |

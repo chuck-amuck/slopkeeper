@@ -10,7 +10,7 @@ import {
   type Role,
 } from 'discord.js';
 import { logActivity } from '../activity.ts';
-import { DEFAULT_ENV, DEFAULTS, idSetting, setSetting, setting, storedSetting, type SettingKey } from '../settings.ts';
+import { DEFAULT_ENV, DEFAULTS, LOUDER, type LouderVolume, idSetting, mostVolume, setSetting, setting, storedSetting, type SettingKey } from '../settings.ts';
 import type { Feature } from '../types.ts';
 import { canGiveRole, isTimeZone, pingWarning } from '../util.ts';
 import { effectName, effects, missingVoice, NO_EFFECT, serverVoice, voiceName, voices } from './say.ts';
@@ -61,6 +61,7 @@ export const LIMITS = {
   ttsCooldownSec: [0, 3600],
   ttsSpeed: [50, 150],
   ttsPauseMs: [0, 2000],
+  // The most of each volume is MOST_VOLUME's, or higher with its Louder switch: limitsOf
   ttsVolume: [10, 200],
   soundVolume: [0, 200],
   loopVolume: [5, 200],
@@ -74,6 +75,12 @@ export const LIMITS = {
   musicDuckBy: [10, 100],
   chatDailyLimit: [1, 5000],
 } as const;
+
+/** A number setting's lowest and highest in this server: a volume goes higher with its Louder switch on */
+export function limitsOf(guildId: string, key: keyof typeof LIMITS): readonly [number, number] {
+  const [min, max] = LIMITS[key];
+  return Object.hasOwn(LOUDER, key) ? [min, mostVolume(guildId, key as LouderVolume)] : [min, max];
+}
 
 /** Settings that take fractions, and in what steps. The rest are whole numbers */
 export const STEPS: Partial<Record<keyof typeof LIMITS, number>> = { loopEvery: 0.1, loopTextEvery: 0.1 };
@@ -150,6 +157,11 @@ export const LABELS: Record<SettingKey, string> = {
   ttsNightReminders: 'Say game night reminders',
   ttsHopOn: 'Say hop-on pings',
   musicVolume: 'Music volume',
+  soundLouder: 'Sounds up to 300%',
+  ttsLouder: 'Speech up to 300%',
+  musicLouder: 'Music up to 300%',
+  loopLouder: 'Looping sound up to 300%',
+  loopTextLouder: 'Looping speech up to 300%',
   evenMusic: 'Even music volume',
   musicDucksForPeople: 'Music drops while people talk',
   musicDucksFor: 'What counts as talking',
@@ -221,6 +233,11 @@ export function show(key: SettingKey, value: unknown): string {
     case 'evenVolume':
     case 'evenMusic':
     case 'musicDucksForPeople':
+    case 'soundLouder':
+    case 'ttsLouder':
+    case 'musicLouder':
+    case 'loopLouder':
+    case 'loopTextLouder':
     case 'joinSounds':
     case 'tts':
       return value ? 'on' : 'off';
@@ -332,16 +349,16 @@ export const GROUPS: [string, SettingKey[]][] = [
   ['Sale alerts', ['saleMinDiscount', 'salePostHour', 'saleSteamWishlists', 'saleOtherStores', 'saleMultiplayer', 'saleChannel']],
   ['Bundles', ['bundleAlerts', 'bundlesLikeWePlay']],
   ['Free games', ['freeGames', 'freeGamesChannel', 'freeGamesMinRating', 'freeGamesTaste', 'freeGamesMultiplayer', 'freeGamesUnlisted']],
-  ['Sounds', ['soundVolume', 'evenVolume']],
+  ['Sounds', ['soundVolume', 'soundLouder', 'evenVolume']],
   ['Join sounds', ['joinSounds', 'ttsGreet', 'ttsGreeting', 'joinSoundDelayMs', 'joinSoundCooldownMin']],
-  ['Music', ['musicVolume', 'musicDucksForPeople', 'musicDucksFor', 'musicDuckBy', 'musicAutoplay', 'evenMusic']],
+  ['Music', ['musicVolume', 'musicLouder', 'musicDucksForPeople', 'musicDucksFor', 'musicDuckBy', 'musicAutoplay', 'evenMusic']],
   ['Music search', ['musicSearch', 'musicSearchFallback']],
-  ['Text to speech', ['tts', 'ttsVoice', 'ttsEffect', 'ttsVolume', 'ttsSpeed', 'ttsPauseMs', 'ttsMaxChars', 'ttsCooldownSec']],
+  ['Text to speech', ['tts', 'ttsVoice', 'ttsEffect', 'ttsVolume', 'ttsLouder', 'ttsSpeed', 'ttsPauseMs', 'ttsMaxChars', 'ttsCooldownSec']],
   ['Read chat aloud', ['ttsChannel', 'ttsChannelWho']],
   ['Chat', ['chat', 'chatModel', 'chatVoice', 'chatWebSearch', 'chatActions', 'chatRoasts', 'chatPostLines', 'chatDailyLimit']],
   ['Profile', ['chatProfile']],
-  ['Looping room', ['loopRoom', 'loopSound', 'loopVolume', 'loopEvery', 'loopIntro', 'loopIntroDelayMs', 'loopSoundDelayMs']],
-  ['Looping speech', ['loopText', 'loopVoice', 'loopEffect', 'loopTextVolume', 'loopTextEvery', 'loopTextDelayMs']],
+  ['Looping room', ['loopRoom', 'loopSound', 'loopVolume', 'loopLouder', 'loopEvery', 'loopIntro', 'loopIntroDelayMs', 'loopSoundDelayMs']],
+  ['Looping speech', ['loopText', 'loopVoice', 'loopEffect', 'loopTextVolume', 'loopTextLouder', 'loopTextEvery', 'loopTextDelayMs']],
 ];
 
 /** The web UI's Settings sections, one shown at a time, each with the groups above that it holds, in order */
@@ -527,7 +544,7 @@ type Checked = { value: string | number | boolean; warning?: string } | { error:
 /** Checks a setting's value by the same rules as /setup. Returns what to store, or why it can't be */
 export function checkSetting(guild: Guild, key: SettingKey, value: unknown): Checked {
   if (key in LIMITS) {
-    const [min, max] = LIMITS[key as keyof typeof LIMITS];
+    const [min, max] = limitsOf(guild.id, key as keyof typeof LIMITS);
     const step = STEPS[key as keyof typeof LIMITS] ?? 1;
     const steps = typeof value === 'number' ? value / step : NaN;
     // Allowing for 0.1 + 0.2 not quite being 0.3

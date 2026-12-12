@@ -78,6 +78,7 @@ export function volumeSliders(names) {
     (data) => {
       for (const { id, control, row } of rows) {
         row.hidden = data[id] === null || data[id] === undefined;
+        if (data.most?.[id]) control.setMax(data.most[id]);
         if (!row.hidden) control.set(data[id]);
       }
     },

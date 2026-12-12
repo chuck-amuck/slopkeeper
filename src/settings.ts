@@ -59,10 +59,13 @@ export const DEFAULTS = {
   joinSoundDelayMs: num('JOIN_SOUND_DELAY_MS', 500),
   // Where servers set it given the choice: 51-65%
   soundVolume: num('SOUND_VOLUME', 60),
+  // Each volume's switch to let it go past 200%, by LOUDER_BY. Off until someone turns it on
+  soundLouder: process.env.SOUND_LOUDER === 'true',
   // Unset plays nothing
   loopRoom: null as string | null,
   loopSound: null as string | null,
   loopVolume: num('LOOP_VOLUME', 50),
+  loopLouder: process.env.LOOP_LOUDER === 'true',
   // Seconds between fresh copies of the looping sound, which layer on top of each other. 0 loops it without a gap instead
   loopEvery: num('LOOP_EVERY', 0),
   // Said over and over in the room as well as the sound, in its own voice. Unset says nothing
@@ -75,6 +78,7 @@ export const DEFAULTS = {
   loopTextEvery: num('LOOP_TEXT_EVERY', 0),
   // The speech's own volume, apart from the sound's loopVolume
   loopTextVolume: num('LOOP_TEXT_VOLUME', 50),
+  loopTextLouder: process.env.LOOP_TEXT_LOUDER === 'true',
   // Played once before the loop starts, and again, restarting the loop, whenever someone else comes in. Unset goes straight to the loop
   loopIntro: null as string | null,
   // How long after someone comes in the intro plays
@@ -98,6 +102,7 @@ export const DEFAULTS = {
   ttsPauseMs: num('TTS_PAUSE_MS', 200),
   // 100 is a little louder than a sound with Even volume on, to be heard over people talking
   ttsVolume: num('TTS_VOLUME', 100),
+  ttsLouder: process.env.TTS_LOUDER === 'true',
   // Unset reads nothing out
   ttsChannel: null as string | null,
   ttsChannelWho: process.env.TTS_CHANNEL_WHO || 'everyone',
@@ -108,6 +113,7 @@ export const DEFAULTS = {
   // Songs are levelled to a loud master's level, and music's 100% is a fifth of a sound's, so at 100% they sit well under
   // the bot's speech, as background music should: about 17 dB under it at 100%
   musicVolume: num('MUSIC_VOLUME', 100),
+  musicLouder: process.env.MUSIC_LOUDER === 'true',
   // Songs levelled so each plays about as loud as the others
   evenMusic: process.env.EVEN_MUSIC !== 'false',
   // Music drops while people talk in the call, as it does under the bot's speech. The bot then isn't deafened, to notice
@@ -179,11 +185,14 @@ export const DEFAULT_ENV: Partial<Record<SettingKey, string>> = {
   joinSoundCooldownMin: 'JOIN_SOUND_COOLDOWN_MIN',
   joinSoundDelayMs: 'JOIN_SOUND_DELAY_MS',
   soundVolume: 'SOUND_VOLUME',
+  soundLouder: 'SOUND_LOUDER',
   loopVolume: 'LOOP_VOLUME',
+  loopLouder: 'LOOP_LOUDER',
   loopEvery: 'LOOP_EVERY',
   loopTextEvery: 'LOOP_TEXT_EVERY',
   loopIntroDelayMs: 'LOOP_INTRO_DELAY_MS',
   loopTextVolume: 'LOOP_TEXT_VOLUME',
+  loopTextLouder: 'LOOP_TEXT_LOUDER',
   loopSoundDelayMs: 'LOOP_SOUND_DELAY_MS',
   loopTextDelayMs: 'LOOP_TEXT_DELAY_MS',
   tts: 'TTS',
@@ -194,12 +203,14 @@ export const DEFAULT_ENV: Partial<Record<SettingKey, string>> = {
   ttsSpeed: 'TTS_SPEED',
   ttsPauseMs: 'TTS_PAUSE_MS',
   ttsVolume: 'TTS_VOLUME',
+  ttsLouder: 'TTS_LOUDER',
   ttsChannelWho: 'TTS_CHANNEL_WHO',
   ttsGreet: 'TTS_GREET',
   ttsGreeting: 'TTS_GREETING',
   ttsNightReminders: 'TTS_NIGHT_REMINDERS',
   ttsHopOn: 'TTS_HOP_ON',
   musicVolume: 'MUSIC_VOLUME',
+  musicLouder: 'MUSIC_LOUDER',
   evenMusic: 'EVEN_MUSIC',
   musicDucksForPeople: 'MUSIC_DUCKS_FOR_PEOPLE',
   musicDucksFor: 'MUSIC_DUCKS_FOR',
@@ -252,6 +263,12 @@ const SHOWN_ON: Partial<Record<SettingKey, FeedName[]>> = {
   loopText: ['volumes'],
   // The music card has it too. Autoplay's switch is told through the card, which changes with it
   musicVolume: ['music', 'volumes'],
+  // How far each volume's sliders go
+  soundLouder: ['volumes'],
+  ttsLouder: ['volumes'],
+  musicLouder: ['volumes'],
+  loopLouder: ['volumes'],
+  loopTextLouder: ['volumes'],
   // Manage's switch
   evenVolume: ['sounds'],
   // Night times, and the channel the planning form starts on
@@ -281,6 +298,21 @@ export function setSetting(guildId: string, key: SettingKey, value: string | num
 }
 
 export type IdSettingKey = 'announceChannel' | 'hopOnRole' | 'freeGamesChannel' | 'saleChannel' | 'patchNotesChannel' | 'soundManagerRole' | 'ttsRole' | 'ttsChannel' | 'loopRoom' | 'musicDjRole';
+
+/** Each volume that can go past its usual most, and the switch that lets it */
+export const LOUDER = {
+  soundVolume: 'soundLouder',
+  ttsVolume: 'ttsLouder',
+  musicVolume: 'musicLouder',
+  loopVolume: 'loopLouder',
+  loopTextVolume: 'loopTextLouder',
+} as const;
+export type LouderVolume = keyof typeof LOUDER;
+/** The most a volume goes to, in percent, and how much further its switch lets it */
+export const MOST_VOLUME = 200;
+export const LOUDER_BY = 100;
+/** How high a volume can be set in a server right now */
+export const mostVolume = (guildId: string, key: LouderVolume) => MOST_VOLUME + (setting(guildId, LOUDER[key]) ? LOUDER_BY : 0);
 
 /** Channel and role settings store '' for "deliberately none", which reads back as null */
 export const idSetting = (guildId: string, key: IdSettingKey) => setting(guildId, key) || null;

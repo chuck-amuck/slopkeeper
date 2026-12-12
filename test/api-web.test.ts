@@ -346,8 +346,9 @@ test('the Nights, Activity and Soundboard tabs hear what changes them, and nothi
 
 test('the volumes leave out what isn’t set up, so there’s no slider for it', async (t) => {
   const levels = async () => {
-    const { version, ...each } = await ok(`/guilds/${GUILD}/volumes`);
+    const { version, most, ...each } = await ok(`/guilds/${GUILD}/volumes`);
     assert.ok(version);
+    assert.deepEqual(most, { sounds: 200, speech: 200, music: 200, loopSound: 200, loopSpeech: 200 }, 'each slider stops at 200% until its switch is on');
     return each;
   };
   assert.deepEqual(await levels(), { sounds: 60, speech: null, music: null, loopSound: null, loopSpeech: null });
@@ -376,6 +377,29 @@ test('a volume being dragged is tried out without being saved or logged, within 
   await refused(400, `/guilds/${GUILD}/volumes/speech/preview`, { method: 'POST', json: { value: 'loud' } });
   await refused(404, `/guilds/${GUILD}/volumes/loopSound/preview`, { method: 'POST', json: { value: 50 } });
   await refused(405, `/guilds/${GUILD}/volumes/music/preview`);
+});
+
+test('each volume’s Louder switch lets it go 100% higher, and turning it off brings it back down', async (t) => {
+  t.after(() => ['musicLouder', 'musicVolume', 'soundLouder', 'soundVolume'].forEach((key) => setSetting(GUILD, key as never, undefined)));
+  const limits = async (key: string) => (await ok(`/guilds/${GUILD}/settings`)).settings.find((s: { key: string }) => s.key === key).limits;
+  assert.deepEqual(await limits('musicVolume'), [0, 200]);
+  await refused(400, `/guilds/${GUILD}/settings/musicVolume`, { method: 'PUT', json: { value: 250 } });
+  await ok(`/guilds/${GUILD}/settings/musicLouder`, { method: 'PUT', json: { value: true } });
+  assert.deepEqual(await limits('musicVolume'), [0, 300]);
+  assert.deepEqual(await limits('soundVolume'), [0, 200], 'the others stay as they were');
+  assert.deepEqual((await ok(`/guilds/${GUILD}/volumes`)).most, { sounds: 200, speech: 200, music: 300, loopSound: 200, loopSpeech: 200 });
+  await ok(`/guilds/${GUILD}/settings/musicVolume`, { method: 'PUT', json: { value: 280 } });
+  assert.deepEqual(await ok(`/guilds/${GUILD}/volumes/music/preview`, { method: 'POST', json: { value: 300 } }), {});
+  await refused(400, `/guilds/${GUILD}/settings/musicVolume`, { method: 'PUT', json: { value: 310 } });
+  // Below 200% it stays where it is
+  await ok(`/guilds/${GUILD}/settings/soundLouder`, { method: 'PUT', json: { value: true } });
+  await ok(`/guilds/${GUILD}/settings/soundVolume`, { method: 'PUT', json: { value: 150 } });
+  await ok(`/guilds/${GUILD}/settings/soundLouder`, { method: 'PUT', json: { value: false } });
+  assert.equal(setting(GUILD, 'soundVolume'), 150);
+  // Over it, it comes down, by the switch being turned off or put back to the default
+  await ok(`/guilds/${GUILD}/settings/musicLouder`, { method: 'DELETE' });
+  assert.equal(setting(GUILD, 'musicVolume'), 200);
+  assert.deepEqual(await limits('musicVolume'), [0, 200]);
 });
 
 test('a page’s one request for updates waits for a change, then answers with only what changed', async (t) => {

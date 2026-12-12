@@ -5,6 +5,9 @@ import { follow as followUpdates } from './updates.js';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+// Each Louder switch's hint ends the same way
+const TURNED_OFF = ' Turning it off brings the volume back down to 200% if it’s over.';
+
 const FIELDS = {
   announceChannel: { kind: 'channel', none: 'Not set', hint: 'Where hop-on pings, recaps, leaderboards and sale alerts are posted. Nothing is posted until this is set.' },
   timezone: { kind: 'timezone', hint: 'Used for scheduled posts, leaderboards and game nights.' },
@@ -51,6 +54,11 @@ const FIELDS = {
   ttsChannel: { kind: 'channel', none: 'Off', hint: 'The bot reads out what people type here, in the voice channel they’re in, or else where the bot is or where most people are.' },
   ttsChannelWho: { kind: 'choice', options: [['everyone', 'Everyone'], ['voice', 'Only people in voice']], hint: 'Only people in voice leaves out anyone who’s only typing.' },
   soundVolume: { kind: 'volume', hint: 'How loud every sound plays, including join sounds and the looping sound. Speech has its own volume. The Sounds slider on the Soundboard tab and the Volume button change this too.' },
+  soundLouder: { kind: 'boolean', hint: 'Lets Sound volume go up to 300% instead of 200%, here and on every slider. Past about 200% a sound runs into the limiter that keeps the mix from distorting, so it gets flatter more than louder.' + TURNED_OFF },
+  ttsLouder: { kind: 'boolean', hint: 'Lets Speech volume go up to 300% instead of 200%, here and on every slider. Speech is already about as loud as it goes at 100%, so past that it gets flatter more than louder.' + TURNED_OFF },
+  musicLouder: { kind: 'boolean', hint: 'Lets Music volume go up to 300% instead of 200%, here, on every slider and on the music card. Music has room for it: at 300% it’s still under a sound at 100%.' + TURNED_OFF },
+  loopLouder: { kind: 'boolean', hint: 'Lets the looping sound’s volume go up to 300% instead of 200%. Past about 200% it runs into the limiter that keeps the mix from distorting, so it gets flatter more than louder.' + TURNED_OFF },
+  loopTextLouder: { kind: 'boolean', hint: 'Lets the looping speech’s volume go up to 300% instead of 200%. Past about 200% it gets flatter more than louder.' + TURNED_OFF },
   musicVolume: { kind: 'volume', hint: 'How loud music plays. At 100% it sits well under the bot’s speech, as background music should. It drops to under a third while the bot is talking, and while people are by as much as set below, unless that’s turned off. The slider on the Music tab and the Volume button change this too.' },
   musicDucksForPeople: { kind: 'boolean', hint: 'Music drops while anyone in the call is talking, by as much as the setting below says, and comes back up gently a moment after they stop. For this the bot isn’t deafened in the call. It only measures how loud people are, while music plays, and never records or keeps what anyone says. Off, it’s deafened again.' },
   musicDucksFor: {
@@ -117,9 +125,9 @@ const FIELDS = {
  * Settings that only matter while another is on, hidden until it is, so a feature that's off is one line. `line` says
  * so under the switch, for a switch that hides a lot. A search still finds them
  */
-const LOOP_KEYS = ['loopSound', 'loopVolume', 'loopEvery', 'loopIntro', 'loopIntroDelayMs', 'loopSoundDelayMs', 'loopText', 'loopVoice', 'loopEffect', 'loopTextVolume', 'loopTextEvery', 'loopTextDelayMs'];
+const LOOP_KEYS = ['loopSound', 'loopVolume', 'loopLouder', 'loopEvery', 'loopIntro', 'loopIntroDelayMs', 'loopSoundDelayMs', 'loopText', 'loopVoice', 'loopEffect', 'loopTextVolume', 'loopTextLouder', 'loopTextEvery', 'loopTextDelayMs'];
 const RULES = [
-  { from: 'tts', on: (v) => v.tts, keys: ['ttsVoice', 'ttsEffect', 'ttsVolume', 'ttsSpeed', 'ttsPauseMs', 'ttsMaxChars', 'ttsCooldownSec', 'ttsChannel', 'ttsChannelWho'], line: 'Turn on Text to speech to set the rest.' },
+  { from: 'tts', on: (v) => v.tts, keys: ['ttsVoice', 'ttsEffect', 'ttsVolume', 'ttsLouder', 'ttsSpeed', 'ttsPauseMs', 'ttsMaxChars', 'ttsCooldownSec', 'ttsChannel', 'ttsChannelWho'], line: 'Turn on Text to speech to set the rest.' },
   { from: 'chat', on: (v) => v.chat, keys: ['chatModel', 'chatVoice', 'chatWebSearch', 'chatActions', 'chatRoasts', 'chatPostLines', 'chatDailyLimit'], line: 'Turn on Answer in chat to set the rest.' },
   { from: 'freeGames', on: (v) => v.freeGames, keys: ['freeGamesChannel', 'freeGamesMinRating', 'freeGamesTaste', 'freeGamesMultiplayer', 'freeGamesUnlisted'], line: 'Turn on Free game alerts to set the rest.' },
   { from: 'loopRoom', on: (v) => Boolean(v.loopRoom), keys: LOOP_KEYS, line: 'Pick a channel to set the rest.' },
@@ -129,7 +137,7 @@ const RULES = [
   { from: 'patchNotes', on: (v) => v.patchNotes !== 'off', keys: ['patchNotesChannel'] },
   { from: 'ttsChannel', on: (v) => Boolean(v.ttsChannel), keys: ['ttsChannelWho'] },
   { from: 'musicDucksForPeople', on: (v) => v.musicDucksForPeople, keys: ['musicDucksFor', 'musicDuckBy'] },
-  { from: 'loopText', on: (v) => Boolean(v.loopText), keys: ['loopVoice', 'loopEffect', 'loopTextVolume', 'loopTextEvery', 'loopTextDelayMs'] },
+  { from: 'loopText', on: (v) => Boolean(v.loopText), keys: ['loopVoice', 'loopEffect', 'loopTextVolume', 'loopTextLouder', 'loopTextEvery', 'loopTextDelayMs'] },
   // The patch notes digest goes out on the leaderboard's day too. The hour stays, as the monthly recap uses it
   { from: 'weeklyLeaderboard', on: (v) => v.weeklyLeaderboard || v.patchNotes === 'digest', keys: ['weeklyPostDay'] },
 ];

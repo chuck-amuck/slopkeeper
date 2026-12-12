@@ -672,10 +672,19 @@ export function volumeControl({ min, max, label, onInput, onSave }) {
     show();
   }
 
+  /** Moves the top of the range, as a Louder switch changes it, keeping the value where it is */
+  function setMax(next) {
+    if (next === max) return;
+    max = next;
+    box.max = next;
+    set(Math.min(percent, max));
+  }
+
   set(min);
   return {
     node: el('span', { className: 'volume-control' }, slider, el('span', { className: 'volume-box' }, box, '%')),
     set,
+    setMax,
     value: () => percent,
   };
 }

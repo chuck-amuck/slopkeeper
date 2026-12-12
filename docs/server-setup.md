@@ -115,6 +115,7 @@ Each setting goes by the name Settings and `/setup show` use. They're listed her
 | Setting | Host default variable | Built-in default |
 | --- | --- | --- |
 | Soundboard volume | `SOUND_VOLUME` | 60% |
+| Sounds up to 300% | `SOUND_LOUDER` | off, so up to 200% |
 | Even volume | `EVEN_VOLUME` (`false` to turn off) | on |
 | Join sounds | `JOIN_SOUNDS` (`false` to turn off) | on |
 | Say who joined | `TTS_GREET` | off |
@@ -127,6 +128,7 @@ Each setting goes by the name Settings and `/setup show` use. They're listed her
 | Setting | Host default variable | Built-in default |
 | --- | --- | --- |
 | Music volume | `MUSIC_VOLUME` | 100%, well under the bot's speech |
+| Music up to 300% | `MUSIC_LOUDER` | off, so up to 200% |
 | Music drops while people talk | `MUSIC_DUCKS_FOR_PEOPLE` (`false` to turn off) | on |
 | What counts as talking | `MUSIC_DUCKS_FOR` (`talking`, `loud` or `any`) | talking, not background noise |
 | How far music drops | `MUSIC_DUCK_BY` (10 to 100) | 70% quieter, to 30% |
@@ -143,6 +145,7 @@ Each setting goes by the name Settings and `/setup show` use. They're listed her
 | Default voice | `TTS_VOICE` (a voice's id, such as `scottish`, `american-deep` or one added in the web UI) | `southern-man` |
 | Default effect | `TTS_EFFECT` (an effect's id, such as `robot`, or `none`) | `none` |
 | Speech volume | `TTS_VOLUME` | 100%, a little louder than a sound with even volume on |
+| Speech up to 300% | `TTS_LOUDER` | off, so up to 200% |
 | Speech speed | `TTS_SPEED` | 85% of the voice's natural speed |
 | Pause between sentences | `TTS_PAUSE_MS` | 200 ms |
 | Longest spoken line | `TTS_MAX_CHARS` (up to 6000) | 4000 characters |
@@ -171,6 +174,7 @@ Each setting goes by the name Settings and `/setup show` use. They're listed her
 | Looping sound room | | off |
 | Looping sound | | not set |
 | Loop volume | `LOOP_VOLUME` | 50% |
+| Looping sound up to 300% | `LOOP_LOUDER` | off, so up to 200% |
 | Loop every | `LOOP_EVERY` | 0 seconds, looping without a gap |
 | Intro sound | | off |
 | Intro delay | `LOOP_INTRO_DELAY_MS` | 250 ms |
@@ -179,6 +183,7 @@ Each setting goes by the name Settings and `/setup show` use. They're listed her
 | Looping speech voice | | the default voice |
 | Looping speech effect | | the default effect |
 | Looping speech volume | `LOOP_TEXT_VOLUME` | 50% |
+| Looping speech up to 300% | `LOOP_TEXT_LOUDER` | off, so up to 200% |
 | Speech every | `LOOP_TEXT_EVERY` | 0 seconds, saying it again straight away |
 | Speech delay after intro | `LOOP_TEXT_DELAY_MS` | 0 ms |
 

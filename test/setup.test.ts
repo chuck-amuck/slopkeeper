@@ -5,7 +5,7 @@ import { ChannelType } from 'discord.js';
 import { recentActivity } from '../src/activity.ts';
 import { config } from '../src/config.ts';
 import { checkSetting, GROUPS, SECTIONS, settingPlace, setup, show } from '../src/features/setup.ts';
-import { DEFAULTS, setting, storedSetting, type SettingKey } from '../src/settings.ts';
+import { DEFAULTS, setSetting, setting, storedSetting, type SettingKey } from '../src/settings.ts';
 
 /** Runs a /setup subcommand */
 function run(guildId: string, sub: string, values: Record<string, unknown>) {
@@ -153,7 +153,7 @@ test('patch notes start off, take a mode and a channel, and refuse anything else
 });
 
 test('text to speech settings take a known voice, a role and sensible limits', () => {
-  const guild = { channels: { cache: new Map() }, roles: { cache: new Map([['talkers', { id: 'talkers' }]]) } } as never;
+  const guild = { id: 'tts-limits', channels: { cache: new Map() }, roles: { cache: new Map([['talkers', { id: 'talkers' }]]) } } as never;
   assert.equal(setting('speech', 'tts'), true);
   assert.equal(setting('speech', 'ttsVoice'), 'southern-man');
   assert.deepEqual(checkSetting(guild, 'ttsVoice', 'american-deep'), { value: 'american-deep' });
@@ -232,7 +232,7 @@ test('the looping room has to be a voice channel the bot can use, with a sound f
 });
 
 test('the loop gap takes tenths of a second', () => {
-  const guild = { channels: { cache: new Map() } } as never;
+  const guild = { id: 'loop-gap', channels: { cache: new Map() } } as never;
   assert.equal(setting('loop-every', 'loopEvery'), 0, 'loops without a gap until set');
   assert.deepEqual(checkSetting(guild, 'loopEvery', 0.5), { value: 0.5 });
   assert.deepEqual(checkSetting(guild, 'loopEvery', 0.1 + 0.2), { value: 0.3 }, 'not thrown by floating point');
@@ -245,6 +245,11 @@ test('music’s volume and who can control it are checked', () => {
   assert.equal(setting('setup-music-check', 'musicVolume'), 100);
   const guild = { id: 'setup-music-check', roles: { cache: new Map([['djs', { id: 'djs' }]]) } } as never;
   assert.deepEqual(checkSetting(guild, 'musicVolume', 500), { error: 'Music volume has to be a whole number from 0 to 200.' });
+  setSetting('setup-music-check', 'musicLouder', true);
+  assert.deepEqual(checkSetting(guild, 'musicVolume', 300), { value: 300 }, '100% more with its switch on');
+  assert.deepEqual(checkSetting(guild, 'musicVolume', 500), { error: 'Music volume has to be a whole number from 0 to 300.' });
+  assert.match((checkSetting(guild, 'ttsVolume', 300) as { error: string }).error, /from 10 to 200/, 'only for that volume');
+  setSetting('setup-music-check', 'musicLouder', undefined);
   assert.deepEqual(checkSetting(guild, 'musicDjRole', 'djs'), { value: 'djs' });
   assert.deepEqual(checkSetting(guild, 'musicDjRole', 'nope'), { error: 'Pick a role.' });
 });

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { logActivity } from '../activity.ts';
 import { db } from '../db.ts';
 import * as discordBoard from '../discordSounds.ts';
-import { isAllowed, setting } from '../settings.ts';
+import { isAllowed, LOUDER, type LouderVolume, mostVolume, setSetting, setting } from '../settings.ts';
 import type { Feature } from '../types.ts';
 import { servedGuilds } from '../util.ts';
 import { commandMention } from '../commandIds.ts';
@@ -22,7 +22,18 @@ import { followPhotoSoon } from './profilePhotos.ts';
 const OPEN_TO_ALL = new Set(['play', 'stop', 'join', 'panel']);
 
 /** Puts changed settings into effect where they don't follow by themselves, from /setup and the web UI alike */
-export async function afterSettingsChanged(guild: Guild, keys: string[]): Promise<string | null> {
+export async function afterSettingsChanged(guild: Guild, changed: string[]): Promise<string | null> {
+  const keys = [...changed];
+  // A volume past where it can go now, as its Louder switch went off, comes down to the most and plays that way at once
+  for (const [volume, louder] of Object.entries(LOUDER) as [LouderVolume, string][]) {
+    if (!keys.includes(louder)) continue;
+    const most = mostVolume(guild.id, volume);
+    if (setting(guild.id, volume) <= most) continue;
+    setSetting(guild.id, volume, most);
+    keys.push(volume);
+  }
+  // The music card's Louder button stops at the most
+  if (keys.includes('musicLouder')) musicCardsChanged(guild.id);
   // Discord's copies of the sounds, and audio already playing, have their own volume
   if (keys.includes('evenVolume')) await applyLevels(guild);
   if (keys.includes('soundVolume')) applySoundVolume(guild.id);
