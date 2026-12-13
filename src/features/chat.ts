@@ -3,7 +3,7 @@ import { type APIEmbed, type Attachment, type Client, Events, type Guild, type G
 import { logActivity } from '../activity.ts';
 import { clickableCommands, commandList } from '../commandIds.ts';
 import { config } from '../config.ts';
-import { db } from '../db.ts';
+import { db, getKv, setKv } from '../db.ts';
 import { gameName } from '../gameNames.ts';
 import { isAllowed, setting } from '../settings.ts';
 import { artistAlbumsFor, artistRef, findMusic, searchReady, sourceNames } from '../musicSearch.ts';
@@ -161,6 +161,27 @@ const POST_LINE_TIMEOUT_MS = 15_000;
 const URGENT_POST_LINE_TIMEOUT_MS = 10_000;
 /** Room for one: the model thinks first, which counts toward this, and Opus always does */
 const POST_LINE_MAX_TOKENS = 1000;
+/**
+ * How many of a server's last lines above posts the next one is shown, to write something new: written each in a fresh
+ * request, they kept reaching for the same joke from the personality
+ */
+const POST_LINES_SHOWN = 6;
+const postLinesKey = (guildId: string) => `post_lines:${guildId}`;
+
+/** A server's last lines above its automatic posts, oldest first */
+export function lastPostLines(guildId: string): string[] {
+  try {
+    const lines: unknown = JSON.parse(getKv(postLinesKey(guildId)) ?? '[]');
+    return Array.isArray(lines) ? lines.filter((l): l is string => typeof l === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Keeps a line that went out above a post, for the next ones not to repeat it */
+export function keepPostLine(guildId: string, line: string): void {
+  setKv(postLinesKey(guildId), JSON.stringify([...lastPostLines(guildId), line].slice(-POST_LINES_SHOWN)));
+}
 
 /** What a post says, from its text and embeds, for the line above it to be about */
 function postText(guild: Guild, message: MessageCreateOptions): string {
@@ -198,6 +219,7 @@ export async function postLine(guild: Guild, kind: string, message: MessageCreat
   if (!client || !about) return null;
   const key = modelKey(guild.id);
   const profile = activeProfile(guild.id);
+  const earlier = lastPostLines(guild.id);
   try {
     const res = await client.messages.create(
       {
@@ -210,6 +232,9 @@ export async function postLine(guild: Guild, kind: string, message: MessageCreat
           'Speak as yourself, with I, me and my: you are the one your personality describes, not someone who has one.',
           'Only the line: no quotes, @mentions or links, nothing made up about the people, and call them by name or “they”, never he or she.',
           ...(profile.swearing === 'never' ? ['No swearing.'] : []),
+          ...(earlier.length
+            ? [`Your last lines above posts here, oldest first:\n${earlier.map((l) => `- ${l}`).join('\n')}\nDon’t reuse their jokes, phrases or subjects: find something new to say about this one.`]
+            : []),
         ].join('\n'),
         messages: [{ role: 'user', content: `The ${kind.toLowerCase()}:\n${about}` }],
         output_config: { effort: 'low' },

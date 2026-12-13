@@ -22,6 +22,7 @@ import { features } from '../src/features/all.ts';
 import { answer, MODELS, SEARCH_COST, sourcesLine, withPings } from '../src/features/chat.ts';
 import { roastChoice } from '../src/features/chatLookups.ts';
 import { addProfile, builtIn, fieldsOf, type ProfileFields } from '../src/features/chatProfiles.ts';
+import { type Post, sendPost } from '../src/postFailures.ts';
 import { setSetting } from '../src/settings.ts';
 
 const BOT = '100';
@@ -685,6 +686,60 @@ for (const scene of SCENES) {
       for (const line of log) realLog(line);
       realLog(`    Bot (${seconds.toFixed(1)} s${pinged.length ? `, pings ${pinged.join(', ')}` : ''}): ${reply}`);
       if (wrong.length) realLog(`    ✗ ${wrong.join('; ')}`);
+    }
+  }
+}
+
+// Lines above automatic posts: six in a row, mostly hop-on pings as a server gets, each line written in its own request,
+// first as they were before each was shown the last ones (forgotten before each post), then as they are. Checked for a
+// word of the personality's (6 letters or more, in no post) in 3 lines or more, or two words in a row, one of them 5
+// letters or more, in 2 lines or more: a joke or a turn of phrase that keeps coming back
+const POST_LINES: [Post, string][] = [
+  ['hopOn', '🎮 **Sam** and **Alex** are in General playing Deep Rock Galactic. Hop on!'],
+  ['hopOn', '🎮 **Robin** and **Jordan** are in General playing Valheim. Hop on!'],
+  ['sales', '💸 Deep Rock Galactic is 60% off: $11.99 (was $29.99) until Thursday. Robin and Alex own it; Sam wants it.'],
+  ['hopOn', '🎮 **Sam**, **Alex** and **Sasha** are in General playing Lethal Company. Hop on!'],
+  ['hopOn', '🎮 **Alex** and **Robin** are in General playing Deep Rock Galactic. Hop on!'],
+  ['sessionRecap', '📼 Session over: **Robin**, **Sam** and **Alex** played Lethal Company for 2 h 40 min.'],
+];
+const STOP = new Set(['about', 'their', 'there', 'these', 'those', 'which', 'would', 'could', 'should', 'every', 'never', 'again', 'still', 'while', 'where', 'other']);
+if (!filter || 'post lines'.includes(filter)) {
+  for (const remembers of [false, true]) {
+    const name = `post lines, ${remembers ? 'shown the last ones' : 'each on its own'}`;
+    for (let run = 1; run <= runs; run++) {
+      realLog(`\n## ${name}${runs > 1 ? ` (run ${run})` : ''}`);
+      const id = `8${String(++servers).padStart(4, '0')}`;
+      const me = { id: BOT, displayName: asProfile.nickname || 'Slopkeeper' };
+      const guild = { id, name: 'Test Server', members: { me, cache: new Map([[BOT, me]]) }, roles: { cache: new Map() }, channels: { cache: new Map() } };
+      const lines: string[] = [];
+      const channel = {
+        id: `c${id}`,
+        guild,
+        send: async (m: { content?: string }) => {
+          // Empty when it went out without one
+          lines.push(m.content?.includes('\n') ? m.content.split('\n')[0]! : '');
+          return { id: 'posted' };
+        },
+      };
+      setSetting(id, 'chatModel', modelKey);
+      if (process.env.EVAL_PROFILE) setSetting(id, 'chatProfile', addProfile({ ...fieldsOf(builtIn()), ...asProfile, name: `Eval ${id}` }, 'eval'));
+      for (const [post, content] of POST_LINES) {
+        if (!remembers) db.prepare('DELETE FROM kv WHERE key = ?').run(`post_lines:${id}`);
+        await sendPost(post, id, channel as never, { content });
+        realLog(`    ${post}: ${lines.at(-1)}`);
+      }
+      const posts = POST_LINES.map(([, c]) => c.toLowerCase()).join(' ');
+      const words = lines.map((l) => (l.toLowerCase().match(/[a-z’']+/g) ?? []).map((w) => w.replace(/[’']s$/, '')));
+      const linesWith = (has: (w: string[]) => boolean) => words.filter(has).length;
+      const repeated = [
+        ...new Set(words.flat().filter((w) => w.length >= 6 && !STOP.has(w) && !posts.includes(w) && linesWith((ws) => ws.includes(w)) >= 3)),
+        ...new Set(
+          words.flatMap((ws) => ws.slice(1).map((w, i) => `${ws[i]} ${w}`)).filter((pair) => pair.split(' ').some((w) => w.length >= 5 && !STOP.has(w)) && linesWith((ws) => ws.slice(1).some((w, i) => `${ws[i]} ${w}` === pair)) >= 2),
+        ),
+      ];
+      const t = tally.get(name) ?? { passed: 0, turns: 0 };
+      tally.set(name, { passed: t.passed + (repeated.length || lines.includes('') ? 0 : 1), turns: t.turns + 1 });
+      realLog(repeated.length ? `  ✗ came back: ${repeated.join(', ')}` : lines.includes('') ? '  ✗ a post went out without its line' : '  ✓ nothing came back');
     }
   }
 }

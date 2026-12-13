@@ -6,7 +6,7 @@ import { commandMention, rememberCommands } from '../src/commandIds.ts';
 import { config } from '../src/config.ts';
 import { db } from '../src/db.ts';
 import { MessageFlags } from 'discord.js';
-import { answer, asksBot, chat, chatNote, chatNotes, chatUsage, COOLDOWN_MS, finished, MODELS, MOST_STRICT_TOOLS, getReady, joinsVoice, strictAtMost, talksNearby, warmUp, withoutOffer, noteOf, notAgain, onMessage, resetChat, sourcesLine, useTool, type Turn } from '../src/features/chat.ts';
+import { answer, asksBot, chat, chatNote, chatNotes, chatUsage, COOLDOWN_MS, finished, lastPostLines, MODELS, MOST_STRICT_TOOLS, getReady, joinsVoice, strictAtMost, talksNearby, warmUp, withoutOffer, noteOf, notAgain, onMessage, resetChat, sourcesLine, useTool, type Turn } from '../src/features/chat.ts';
 import { clearQueue, queueOf } from '../src/features/music.ts';
 import { checkSetting } from '../src/features/setup.ts';
 import { activeProfile, addProfile, builtIn, editProfile, fieldsOf, profileById, removeProfile } from '../src/features/chatProfiles.ts';
@@ -1096,6 +1096,44 @@ test('lines on automatic posts are on by default, one above the post, written fr
   replies = [turn('end_turn', text('Shush.'))];
   await sendPost('weekly', guild.id, channel, LEADERBOARD);
   assert.match(sent[2]!.system as unknown as string, /Your personality: A prim librarian\.[\s\S]*No swearing\./);
+});
+
+test('the next line above a post is shown the server’s last 6 that went out, to say something new', async (t) => {
+  const guild = fakeGuild('g-lines-memory');
+  const other = fakeGuild('g-lines-memory-2');
+  const { channel, posted } = postChannel(guild);
+  setSetting(guild.id, 'chatPostLines', true);
+  t.after(() => setSetting(guild.id, 'chatPostLines', undefined));
+  const system = () => sent.at(-1)!.system as unknown as string;
+
+  // The first has none to show
+  replies = [turn('end_turn', text('Line 1.'))];
+  await sendPost('weekly', guild.id, channel, LEADERBOARD);
+  assert.doesNotMatch(system(), /last lines/);
+  for (let i = 2; i <= 7; i++) {
+    replies = [turn('end_turn', text(`Line ${i}.`))];
+    await sendPost('weekly', guild.id, channel, LEADERBOARD);
+  }
+  // The 7th was shown the 6 before it, oldest first, and only the last 6 are kept
+  assert.match(system(), /Your last lines above posts here, oldest first:\n- Line 1\.\n- Line 2\.[\s\S]*- Line 6\.\nDon’t reuse their jokes, phrases or subjects/);
+  assert.doesNotMatch(system(), /Line 7/);
+  assert.deepEqual(lastPostLines(guild.id), ['Line 2.', 'Line 3.', 'Line 4.', 'Line 5.', 'Line 6.', 'Line 7.']);
+  // Each server has its own
+  assert.deepEqual(lastPostLines(other.id), []);
+
+  // A line that didn't go out isn't kept: the model wrote none, it didn't fit, or Discord refused the post
+  t.mock.method(console, 'warn', () => undefined);
+  replies = [turn('refusal')];
+  await sendPost('weekly', guild.id, channel, LEADERBOARD);
+  replies = [turn('end_turn', text('Too long for it.'))];
+  await sendPost('weekly', guild.id, channel, { content: 'x'.repeat(1990) });
+  const refusing = { id: '900', guild, send: async () => Promise.reject(new Error('Missing Access')) } as never;
+  replies = [turn('end_turn', text('Never seen.'))];
+  await assert.rejects(sendPost('weekly', guild.id, refusing, LEADERBOARD));
+  // Nor is there one on a later page, which gets none
+  await sendPost('patchNotes', guild.id, channel, LEADERBOARD, false);
+  assert.equal(lastPostLines(guild.id).at(-1), 'Line 7.');
+  assert.equal(posted.length, 10);
 });
 
 test('a post goes out without its line when the model is down, refuses, runs out of room or writes nothing, or chat is off', async (t) => {

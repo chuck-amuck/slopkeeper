@@ -38,8 +38,16 @@ export interface PostFailure {
  */
 export async function sendPost(post: Post, guildId: string, channel: SendableChannels, message: MessageCreateOptions, line = true) {
   try {
-    const sent = await channel.send(line ? await withLine(post, guildId, channel, message) : message);
+    const withOne = line ? await withLine(post, guildId, channel, message) : { message, line: null };
+    const sent = await channel.send(withOne.message);
     db.prepare('DELETE FROM kv WHERE key = ?').run(keyOf(guildId, post));
+    // Shown to the next ones, so they say something new. The post went out either way
+    const kept = withOne.line;
+    if (kept) {
+      await import('./features/chat.ts')
+        .then(({ keepPostLine }) => keepPostLine(guildId, kept))
+        .catch((err: Error) => console.warn(`Couldn’t keep the line above a ${POSTS[post].toLowerCase()} in server ${guildId}: ${err.message}`));
+    }
     return sent;
   } catch (err) {
     if (err instanceof DiscordAPIError && FIXABLE.has(Number(err.code))) {
@@ -52,14 +60,15 @@ export async function sendPost(post: Post, guildId: string, channel: SendableCha
 /** Discord's longest message */
 const LONGEST_MESSAGE = 2000;
 
-async function withLine(post: Post, guildId: string, channel: SendableChannels, message: MessageCreateOptions): Promise<MessageCreateOptions> {
-  if (!setting(guildId, 'chatPostLines') || !('guild' in channel) || !channel.guild) return message;
+/** The post with a line above it, and the line, or as it is with no line */
+async function withLine(post: Post, guildId: string, channel: SendableChannels, message: MessageCreateOptions): Promise<{ message: MessageCreateOptions; line: string | null }> {
+  if (!setting(guildId, 'chatPostLines') || !('guild' in channel) || !channel.guild) return { message, line: null };
   // Chat is loaded only for servers that have these
   const { postLine } = await import('./features/chat.ts');
   // A hop-on ping is posted as people join, so it waits less
   const line = await postLine(channel.guild, POSTS[post], message, post === 'hopOn');
-  if (!line || (message.content?.length ?? 0) + line.length + 1 > LONGEST_MESSAGE) return message;
-  return { ...message, content: message.content ? `${line}\n${message.content}` : line };
+  if (!line || (message.content?.length ?? 0) + line.length + 1 > LONGEST_MESSAGE) return { message, line: null };
+  return { message: { ...message, content: message.content ? `${line}\n${message.content}` : line }, line };
 }
 
 /** The server's posts that last failed for a reason a setting can fix, newest first */
