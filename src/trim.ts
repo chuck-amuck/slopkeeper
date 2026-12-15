@@ -13,6 +13,12 @@ const ENCODERS: Record<string, string[]> = {
   '.m4a': ['-c:a', 'aac', '-b:a', '192k'],
 };
 
+/** Writes a video's sound to a new file, without the video's own details, as a phone's can say where it was taken */
+export async function audioOf(video: string, output: string) {
+  const encoder = ENCODERS[path.extname(output).toLowerCase()] ?? [];
+  await exec('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', video, '-vn', '-map_metadata', '-1', '-map_chapters', '-1', ...encoder, output]);
+}
+
 /** Writes part of a sound to a new file. It's encoded again because copying can only cut where the audio's own frames start */
 export async function cutAudio(file: string, output: string, start: number, seconds: number) {
   const encoder = ENCODERS[path.extname(output).toLowerCase()] ?? [];

@@ -104,6 +104,52 @@ test('turns down uploads the /sound command would', async () => {
   assert.equal((await sounds()).length, 0);
 });
 
+/** A video as a phone makes it, saying where it was taken, and padded to a size */
+function video({ seconds = 1, sound = true, bytes = 0 } = {}) {
+  const out = path.join(process.env.DATA_DIR!, 'clip.mp4');
+  const tone = sound ? ['-f', 'lavfi', '-i', `sine=frequency=440:duration=${seconds}`] : [];
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `color=size=64x64:rate=5:duration=${seconds}`, ...tone, '-movflags', 'use_metadata_tags', '-metadata', 'location=+12.3456-065.4321/', out]);
+  const made = readFileSync(out);
+  if (made.length >= bytes) return made;
+  const padding = Buffer.alloc(bytes - made.length);
+  padding.writeUInt32BE(padding.length);
+  padding.write('free', 4);
+  return Buffer.concat([made, padding]);
+}
+
+const videoFolders = () => readdirSync(tmpdir()).filter((f) => f.startsWith('slopkeeper-video-'));
+
+test('an mp4 is kept as its audio alone, and can be bigger than a sound', async () => {
+  const before = videoFolders();
+  const data = video({ bytes: 6 * 1024 * 1024 });
+  assert.ok(data.includes('+12.3456'), 'the video says where it was taken');
+  const res = await upload('clip', 'Clip.MP4', data as never);
+  assert.deepEqual(await res.json(), { name: 'clip', replaced: false, discordProblem: null });
+  const [sound] = await sounds();
+  assert.ok(Math.abs(sound.seconds - 1) < 0.1, String(sound.seconds));
+  assert.equal(sound.onDiscord, true);
+  const file = path.join(soundFolder, 'clip.mp3');
+  const about = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', file]).toString().trim();
+  assert.equal(about, 'mp3');
+  assert.ok(!readFileSync(file).includes('12.3456'));
+  assert.deepEqual(videoFolders(), before, 'the video isn’t kept');
+});
+
+test('a video with no sound, one that’s too long and one that isn’t a video are refused', async () => {
+  const before = videoFolders();
+  const why = async (data: Buffer) => {
+    const res = await upload('clip', 'clip.mp4', data as never);
+    assert.equal(res.status, 400);
+    return ((await res.json()) as any).error;
+  };
+  assert.match(await why(video({ sound: false })), /doesn’t have any audio/);
+  assert.match(await why(Buffer.from('not a video')), /doesn’t have any audio/);
+  assert.match(await why(video({ seconds: 200 })), /200 s long, and a sound can be 3 minutes/);
+  assert.equal((await upload('clip', 'clip.mp4', Buffer.alloc(61 * 1024 * 1024) as never)).status, 400);
+  assert.equal((await sounds()).length, 0);
+  assert.deepEqual(videoFolders(), before);
+});
+
 test('a name can’t reach outside the server’s sound folder', async () => {
   assert.equal((await upload('..%2F..%2Fescape')).status, 400);
   assert.equal(existsSync(path.join(process.env.DATA_DIR!, 'escape.wav')), false);

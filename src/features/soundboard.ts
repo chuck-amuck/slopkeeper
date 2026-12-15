@@ -8,7 +8,7 @@ import { isAllowed, LOUDER, type LouderVolume, mostVolume, setSetting, setting }
 import type { Feature } from '../types.ts';
 import { servedGuilds } from '../util.ts';
 import { commandMention } from '../commandIds.ts';
-import { BIN_DAYS, DAY, type Sound, VOLUME_PERCENT, addToDiscord, libraryChanged, applyLevels, changeEmoji, clearBin, deletedSounds, dropMissingEmoji, findSound, levelLibrary, listSounds, parseEmoji, recordDiscordPlay, recordPlay, removeSound, renameSound, restoreDeleted, setSoundVolume, soundGain, syncToDiscord, uploadProblem } from './soundLibrary.ts';
+import { BIN_DAYS, DAY, type Sound, UPLOADS, VOLUME_PERCENT, addToDiscord, libraryChanged, applyLevels, changeEmoji, clearBin, deletedSounds, dropMissingEmoji, findSound, levelLibrary, listSounds, parseEmoji, recordDiscordPlay, recordPlay, removeSound, renameSound, restoreDeleted, setSoundVolume, soundGain, syncToDiscord, uploadProblem } from './soundLibrary.ts';
 import { applyMusicDuck, applyMusicVolume, applySoundVolume, applySpeechVolume, leaveIfAlone, listeningChanged, leaveVoice, musicOn, play, stopPlayback, talkingChanged } from './voiceAudio.ts';
 import { autoplayChanged, musicCardsChanged } from './music.ts';
 import { affectsLoopRoom, checkLoopRoom, noteLoopRoom, refreshLoopRoom, startLoopRoom, stopLoopRoom } from './loopRoom.ts';
@@ -70,9 +70,9 @@ export const soundboard: Feature = {
         .addSubcommand((s) =>
           s
             .setName('add')
-            .setDescription('Upload a sound (max 5 MB)')
+            .setDescription('Upload a sound, or a video to use its audio')
             .addStringOption((o) => o.setName('name').setDescription('Lowercase letters, numbers, - and _').setRequired(true).setMaxLength(32))
-            .addAttachmentOption((o) => o.setName('file').setDescription('mp3, ogg, wav, m4a, opus, webm or flac').setRequired(true))
+            .addAttachmentOption((o) => o.setName('file').setDescription(UPLOADS).setRequired(true))
             .addStringOption((o) => o.setName('emoji').setDescription('Emoji shown on its button')),
         )
         .addSubcommand((s) =>

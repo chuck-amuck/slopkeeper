@@ -9,8 +9,11 @@ import { followWhenIdle, older } from './updates.js';
 import { voiceBar } from './voice.js';
 
 const MAX_BYTES = 5 * 1024 * 1024;
+// Only a video's audio is kept, so it can be far bigger than a sound
+const VIDEO_FILE = /\.mp4$/i;
+const MAX_VIDEO_BYTES = 60 * 1024 * 1024;
 const NAME_PATTERN = /^[a-z0-9_-]{1,32}$/;
-const AUDIO_FILE = /\.(mp3|ogg|wav|m4a|opus|webm|flac)$/i;
+const AUDIO_FILE = /\.(mp3|ogg|wav|m4a|opus|webm|flac|mp4)$/i;
 const MAX_NOTES = 4;
 const DAY = 86_400_000;
 
@@ -120,7 +123,7 @@ export function renderLibrary(main, _openManage, head = null) {
   const picker = el('input', {
     type: 'file',
     multiple: true,
-    accept: '.mp3,.ogg,.wav,.m4a,.opus,.webm,.flac,audio/*',
+    accept: '.mp3,.ogg,.wav,.m4a,.opus,.webm,.flac,.mp4,audio/*',
     hidden: true,
     onchange: () => {
       addFiles([...picker.files]);
@@ -155,7 +158,7 @@ export function renderLibrary(main, _openManage, head = null) {
       },
     },
     // A phone has nothing to drop
-    matchMedia('(pointer: coarse)').matches ? 'Tap to choose audio files' : 'Drop audio files or a folder here, or click to choose',
+    matchMedia('(pointer: coarse)').matches ? 'Tap to choose audio or MP4 files' : 'Drop audio files, MP4s or a folder here, or click to choose',
   );
   const linkInput = el('input', {
     type: 'url',
@@ -1109,7 +1112,8 @@ export function renderLibrary(main, _openManage, head = null) {
   }
 
   function problemWith(item) {
-    if (item.file.size > MAX_BYTES) return 'Over 5 MB, so it can’t be added.';
+    const video = VIDEO_FILE.test(item.file.name);
+    if (item.file.size > (video ? MAX_VIDEO_BYTES : MAX_BYTES)) return `Over ${video ? 60 : 5} MB, so it can’t be added.`;
     if (!NAME_PATTERN.test(item.name)) return 'Use lowercase letters, numbers, - and _.';
     if (queue.some((other) => other !== item && other.name === item.name)) return 'Two files have this name.';
     return null;

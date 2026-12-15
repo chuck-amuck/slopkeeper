@@ -1,13 +1,18 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, DiscordAPIError, escapeMarkdown, FileUploadBuilder, type GuildMember, LabelBuilder, ModalBuilder, PermissionFlagsBits, RESTJSONErrorCodes, StringSelectMenuBuilder, StringSelectMenuOptionBuilder, TextInputBuilder, TextInputStyle, type BaseInteraction, type ButtonInteraction, type Client, type Guild, type GuildTextBasedChannel, type ModalMessageModalSubmitInteraction } from 'discord.js';
 import { randomUUID } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { ReadableStream } from 'node:stream/web';
 import { logActivity } from '../activity.ts';
 import { db } from '../db.ts';
 import * as discordBoard from '../discordSounds.ts';
 import { idSetting, setSetting, setting } from '../settings.ts';
 import { requestTimeout } from '../util.ts';
 import { commandMention } from '../commandIds.ts';
-import { BIN_DAYS, EVERYTHING_ELSE, EXTENSIONS, type Sound, VOLUME_PERCENT, addSound, addToDiscord, applyLevels, findSound, nameFromFile, orderedSounds, soundGroups, parseEmoji, removeSound, setSoundVolume, soundGain, soundLevels, untaken, uploadProblem } from './soundLibrary.ts';
+import { BIN_DAYS, EVERYTHING_ELSE, type Sound, UPLOADS, VIDEO, VOLUME_PERCENT, addSound, addToDiscord, applyLevels, findSound, nameFromFile, orderedSounds, soundGroups, parseEmoji, removeSound, setSoundVolume, soundGain, soundLevels, untaken, uploadProblem } from './soundLibrary.ts';
+import { soundFromVideo } from './soundLinks.ts';
 import { play } from './voiceAudio.ts';
 
 // The soundboard panel posted in Discord, its settings menu, and adding a sound from it or from /sound add
@@ -26,6 +31,9 @@ export const UPLOAD = 'sb:#upload:';
 
 /** How long that question waits for an answer */
 const UPLOAD_WAIT_MS = 5 * 60_000;
+
+/** A video can be 60 MB, so downloading it gets longer than most requests do */
+const VIDEO_TIMEOUT_MS = 2 * 60_000;
 
 export const SETTINGS = 'sb:#settings';
 
@@ -90,9 +98,18 @@ export async function answerUpload(i: ButtonInteraction<'cached'>) {
 
 /** Downloads a /sound add file and stores it. Returns what to tell the channel */
 export async function storeUpload(guild: Guild, userId: string, upload: Upload): Promise<string> {
-  const res = await fetch(upload.url, { signal: requestTimeout() });
-  if (!res.ok) return `Download failed (HTTP ${res.status}).`;
-  const added = await addSound(guild, upload.name, upload.ext, Buffer.from(await res.arrayBuffer()), upload.emoji);
+  const video = upload.ext === VIDEO;
+  const res = await fetch(upload.url, { signal: video ? AbortSignal.timeout(VIDEO_TIMEOUT_MS) : requestTimeout() });
+  if (!res.ok || !res.body) return `Download failed (HTTP ${res.status}).`;
+  const save = (file: string) => pipeline(Readable.fromWeb(res.body as ReadableStream), createWriteStream(file));
+  const data = video
+    ? await soundFromVideo(save).catch((err: Error) => {
+        console.error('Downloading an uploaded video failed:', err.message);
+        return 'That video couldn’t be downloaded from Discord. Try again.';
+      })
+    : Buffer.from(await res.arrayBuffer());
+  if (typeof data === 'string') return data;
+  const added = await addSound(guild, upload.name, video ? '.mp3' : upload.ext, data, upload.emoji);
   if (!added) return `**${upload.fileName}** doesn’t have any audio I can read, so I didn’t save it.`;
   logActivity(guild.id, userId, `${added.replaced ? 'Replaced' : 'Added'} sound **${upload.name}**`);
   const note = added.problem ? `\nBot soundboard only: ${added.problem}.` : '\n🟦 Also added to Discord’s soundboard.';
@@ -279,7 +296,7 @@ function uploadForm(page: number) {
     .addLabelComponents(
       new LabelBuilder()
         .setLabel('Sound file')
-        .setDescription(`${EXTENSIONS.map((e) => e.slice(1)).join(', ')}, up to 5 MB`)
+        .setDescription(UPLOADS)
         .setFileUploadComponent(new FileUploadBuilder().setCustomId(UPLOAD_FILE).setMinValues(1).setMaxValues(1).setRequired(true)),
       new LabelBuilder().setLabel('Name').setDescription('Lowercase letters, numbers, - and _. Leave empty to use the file’s name').setTextInputComponent(text(INPUT, 'airhorn', 32)),
       new LabelBuilder().setLabel('Emoji').setDescription('Shown on its button').setTextInputComponent(text(UPLOAD_EMOJI, '📯', 100)),

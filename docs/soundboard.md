@@ -25,7 +25,7 @@ You have to be in a voice channel to play a sound.
 
 | Command | What it does |
 | --- | --- |
-| `/sound add name file [emoji]` | Uploads a sound: mp3, ogg, wav, m4a, opus, webm or flac, up to 5 MB, with audio in it. Names are up to 32 lowercase letters, numbers, `-` and `_`. |
+| `/sound add name file [emoji]` | Uploads a sound: mp3, ogg, wav, m4a, opus, webm or flac, up to 5 MB, with audio in it, or an [mp4 video](#adding-a-sound-from-a-video). Names are up to 32 lowercase letters, numbers, `-` and `_`. |
 | `/sound emoji name [emoji]` | Sets or clears a sound's emoji. Custom emoji have to be from this server. |
 | `/sound volume name percent` | How loud one sound plays, from 25 to 200 (100 is normal). |
 | `/sound remove name` | Deletes a sound, from Discord's soundboard too. It stays in the bin for 30 days. |
@@ -43,6 +43,10 @@ Adding a sound under a name that's taken asks first, for 5 minutes: **Replace it
 The web UI's **Manage** can also trim a sound. The bot keeps the original, so a trim can be undone until the sound is replaced.
 
 A line of text to speech can become a sound too: after saying one in the web UI, [add it to the soundboard](speech.md#keeping-a-line-as-a-sound) in the voice and effect it was said in.
+
+### Adding a sound from a video
+
+Upload an mp4 anywhere you'd add a sound (`/sound add`, **Add a sound** or the web UI's **Manage**) and the bot keeps only its audio, as an mp3. The video can be up to 60 MB and 3 minutes long. To keep just part of it, trim the sound afterwards.
 
 ### Adding a sound from a link
 

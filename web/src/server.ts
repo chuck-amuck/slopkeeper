@@ -13,8 +13,15 @@ const LOCK_MS = 60_000;
 const MAX_BODY = 5 * 1024 * 1024 + 1024;
 /** A browser's minute of timings is a few kilobytes */
 const MAX_TIMINGS = 64 * 1024;
-// A music file uploaded for the queue is far larger, so it’s passed on as it arrives rather than held here
-const STREAMED = /^\/api\/guilds\/\d+\/music\/file$/;
+// A music file uploaded for the queue, or a video for its sound, is far larger, so it’s passed on as it arrives rather
+// than held here
+const MUSIC_FILE = /^\/api\/guilds\/\d+\/music\/file$/;
+const SOUND_FILE = /^\/api\/guilds\/\d+\/sounds\/[^/]+$/;
+function isStreamed(req: IncomingMessage): boolean {
+  const [address, query] = req.url!.split('?');
+  if (req.method === 'POST') return MUSIC_FILE.test(address);
+  return req.method === 'PUT' && SOUND_FILE.test(address) && /\.mp4$/i.test(new URLSearchParams(query).get('file') ?? '');
+}
 const MAX_STREAMED = 60 * 1024 * 1024 + 1024;
 const TOO_BIG = 'That file is over 60 MB.';
 // Syncing a full soundboard to Discord takes a while
@@ -278,7 +285,7 @@ export function createWeb({ password, apiToken, botUrl, proxySecret, proxyRoles 
   async function proxy(req: IncomingMessage, res: ServerResponse) {
     const who = identity(req);
     const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
-    const streamed = req.method === 'POST' && STREAMED.test(req.url!.split('?')[0]);
+    const streamed = isStreamed(req);
     // The rest of it was never read, so the connection can't be reused
     if (streamed && Number(req.headers['content-length'] ?? 0) > MAX_STREAMED) return json(res, 413, { error: TOO_BIG }, { connection: 'close' });
     let over = false;

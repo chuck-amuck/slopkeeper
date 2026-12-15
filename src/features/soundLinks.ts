@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { config } from '../config.ts';
 import { db } from '../db.ts';
-import { durationOf } from '../discordSounds.ts';
-import { cutAudio } from '../trim.ts';
+import { durationOf, hasAudio } from '../discordSounds.ts';
+import { audioOf, cutAudio } from '../trim.ts';
 import { askYoutube } from './music.ts';
 import { addSound, libraryChanged } from './soundLibrary.ts';
 
@@ -221,6 +221,31 @@ export async function savePart(guild: Guild, id: string, name: string, start: nu
   } catch (err) {
     console.error(`Couldn’t cut ${name} from ${d.url ?? `the sound ${d.title}`} in server ${guild.id}:`, err instanceof Error ? err.message : err);
     return 'That part couldn’t be cut, so nothing was saved.';
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The audio of an uploaded video, as an mp3 for addSound, or why it can't be a sound, as a string. `save` writes the video
+ * to the file it's given, as it's too big to hold in memory
+ */
+export async function soundFromVideo(save: (file: string) => Promise<void>): Promise<Buffer | string> {
+  const folder = mkdtempSync(path.join(tmpdir(), 'slopkeeper-video-'));
+  try {
+    const video = path.join(folder, 'video.mp4');
+    await save(video);
+    if (!(await hasAudio(video))) return 'That video doesn’t have any audio the bot can read, so it wasn’t saved.';
+    const mp3 = path.join(folder, 'sound.mp3');
+    try {
+      const seconds = await durationOf(video);
+      if (seconds > LONGEST_PART + TOLERANCE) return `That video is ${Math.round(seconds)} s long, and a sound can be ${LONGEST_PART / 60} minutes at most.`;
+      await audioOf(video, mp3);
+      return readFileSync(mp3);
+    } catch (err) {
+      console.error('Couldn’t take the audio from an uploaded video:', err instanceof Error ? err.message : err);
+      return 'The audio couldn’t be taken from that video, so it wasn’t saved.';
+    }
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

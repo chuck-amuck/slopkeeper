@@ -19,6 +19,15 @@ export const EXTENSIONS = ['.mp3', '.ogg', '.wav', '.m4a', '.opus', '.webm', '.f
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
+/** A video can be uploaded too, and only its audio is kept (soundFromVideo in soundLinks.ts) */
+export const VIDEO = '.mp4';
+
+/** Far more than a sound, as most of it is the picture. The web UI's server lets this much through too */
+export const MOST_VIDEO_BYTES = 60 * 1024 * 1024;
+
+/** What can be uploaded, for the descriptions in Discord */
+export const UPLOADS = `${EXTENSIONS.map((e) => e.slice(1)).join(', ')} up to 5 MB, or an mp4 video up to 60 MB`;
+
 export const VOLUME = MIX_VOLUME;
 
 const NAME_PATTERN = /^[a-z0-9_-]{1,32}$/;
@@ -154,7 +163,8 @@ export async function saveUpload(guildId: string, name: string, ext: string, dat
 /** Why an upload can't be stored, or null if it can */
 export function uploadProblem(name: string, ext: string, size: number): string | null {
   if (!NAME_PATTERN.test(name)) return 'Name can only use lowercase letters, numbers, - and _.';
-  if (!EXTENSIONS.includes(ext)) return `Unsupported file type. Use one of: ${EXTENSIONS.join(', ')}`;
+  if (ext === VIDEO) return size > MOST_VIDEO_BYTES ? 'That video is over 60 MB.' : null;
+  if (!EXTENSIONS.includes(ext)) return `Unsupported file type. Use one of: ${[...EXTENSIONS, VIDEO].join(', ')}`;
   return size > MAX_BYTES ? 'File is over 5 MB.' : null;
 }
 

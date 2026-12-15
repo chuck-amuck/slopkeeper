@@ -9,14 +9,14 @@ import { db } from '../db.ts';
 import * as discordBoard from '../discordSounds.ts';
 import { musicState } from '../features/music.ts';
 import { effects, NO_EFFECT, oldEffectVoice, phrases, previewSpeech, removePhrase, savePhrase, say, serverEffect, serverVoice, SpeechProblem, speechSound, TooSoon, voiceGroup, voices } from '../features/say.ts';
-import { addGroup, addSound, addToDiscord, BIN_DAYS, changeEmoji, deleteGroup, fillGroup, moveGroup, placeSound, renameGroup, soundGroups, deletedSounds, eraseDeleted, expiresAt, favourites, findSound, listSounds, parseEmoji, playCounts, removeSound, renameSound, restoreDeleted, restoreSound, saveFromDiscord, setFavourite, setSoundVolume, type Sound, soundLevels, soundVolumes, swapOnDiscord, syncToDiscord, takeOffDiscord, trimmedSounds, trimProblem, trimSound, untaken, untrimmedFile, placeBeside, uploadProblem, volumeProblem } from '../features/soundLibrary.ts';
+import { addGroup, addSound, addToDiscord, BIN_DAYS, changeEmoji, deleteGroup, fillGroup, moveGroup, placeSound, renameGroup, soundGroups, deletedSounds, eraseDeleted, expiresAt, favourites, findSound, listSounds, parseEmoji, playCounts, removeSound, renameSound, restoreDeleted, restoreSound, saveFromDiscord, setFavourite, setSoundVolume, type Sound, soundLevels, soundVolumes, swapOnDiscord, syncToDiscord, takeOffDiscord, trimmedSounds, trimProblem, trimSound, untaken, untrimmedFile, MOST_VIDEO_BYTES, placeBeside, uploadProblem, VIDEO, volumeProblem } from '../features/soundLibrary.ts';
 import { joinSounds, setJoinSound } from '../features/joinSounds.ts';
 import { playDiscordSound, playFromWeb, playingNow, stopPlayback, stopPlayingOne } from '../features/voiceAudio.ts';
 import { postPanel, refreshPanels } from '../features/soundPanel.ts';
-import { downloaded, downloadLink, LONGEST_PART, linksReady, partProblem, saveMade, savePart, soundLinks, soundSource } from '../features/soundLinks.ts';
+import { downloaded, downloadLink, LONGEST_PART, linksReady, partProblem, saveMade, savePart, soundFromVideo, soundLinks, soundSource } from '../features/soundLinks.ts';
 import { setting } from '../settings.ts';
 import { postedPanels } from '../postedPanels.ts';
-import { type Ask, Refused, by, cantDo, cantPost, takeDown, memberList, nameOf, plain, postingChannel, readBody, readJson, refuse, untilGone, voiceChannelFor } from './common.ts';
+import { type Ask, Refused, by, cantDo, cantPost, takeDown, memberList, nameOf, plain, postingChannel, readBody, readJson, refuse, saveBody, untilGone, voiceChannelFor } from './common.ts';
 
 // The management API for the sound library, Discord’s soundboard, the bin, join sounds, panels, what’s playing and speech
 
@@ -287,12 +287,14 @@ export async function handleSounds(client: Client<true>, guild: Guild, req: Inco
     const ext = path.extname(url.searchParams.get('file') ?? '').toLowerCase();
     refuse(guild, uploadProblem(name, ext, Number(req.headers['content-length'] ?? 0)));
     // Read first, as a proxy can turn an answer sent mid-upload into a dropped connection
-    const data = await readBody(req);
+    const video = ext === VIDEO;
+    const data = video ? await soundFromVideo((file) => saveBody(req, file, MOST_VIDEO_BYTES)) : await readBody(req);
+    if (typeof data === 'string') throw new Refused(400, data);
     // Replacing has to be asked for, so a name picked by accident can't cost anyone a sound. keep=1 picks a free name
     const taken = findSound(guild.id, name);
     if (taken && url.searchParams.get('replace') !== '1' && url.searchParams.get('keep') !== '1') throw new Refused(409, `There’s already a sound called ${name}.`);
     const saveAs = taken && url.searchParams.get('keep') === '1' ? untaken(guild.id, name) : name;
-    const added = await addSound(guild, saveAs, ext, data, undefined, url.searchParams.get('discord') !== '0');
+    const added = await addSound(guild, saveAs, video ? '.mp3' : ext, data, undefined, url.searchParams.get('discord') !== '0');
     if (!added) throw new Refused(400, 'That file doesn’t have any audio the bot can read, so it wasn’t saved.');
     note(`${added.replaced ? 'Replaced' : 'Added'} sound **${saveAs}**`);
     await refresh();

@@ -268,6 +268,20 @@ test('passes a music file through as it arrives, past the usual limit, up to its
   assert.equal(elsewhere.status, 413);
 });
 
+test('passes a video for its sound through past the usual limit, but not a sound', async () => {
+  const cookie = await login();
+  const put = (file: string, megabytes: number) =>
+    fetch(`${base}/api/guilds/1/sounds/x?file=${file}&discord=0`, { method: 'PUT', headers: { cookie, 'x-slopkeeper': '1' }, body: Buffer.alloc(megabytes * 1024 * 1024, 7) });
+  assert.equal((await put('My%20Clip.MP4', 8)).status, 200);
+  assert.equal(seen[0].method, 'PUT');
+  assert.equal(seen[0].body.length, 8 * 1024 * 1024);
+  assert.equal((await put('a.mp4', 61)).status, 413);
+  const sound = await put('a.wav', 6);
+  assert.equal(sound.status, 413);
+  assert.deepEqual(await sound.json(), { error: 'File is over 5 MB.' });
+  assert.equal(seen.length, 1);
+});
+
 test('passes audio back with its type, and nothing else from the bot', async () => {
   const res = await fetch(`${base}/api/guilds/1/audio`, { headers: { cookie: await login() } });
   assert.equal(res.headers.get('content-type'), 'audio/wav');

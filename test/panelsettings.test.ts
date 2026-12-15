@@ -375,6 +375,20 @@ test('Add a sound opens a form, names the sound after its file when left empty, 
   assert.match(c.state.shown!.content, /Pick a sound to change/, 'back to the settings');
   assert.deepEqual(log(s.id)[0], 'Added sound **air-horn-1**');
 
+  // A video is kept as its audio
+  const clip = path.join(process.env.DATA_DIR!, 'upload-clip.mp4');
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=size=64x64:duration=1', '-i', file, clip]);
+  t.mock.method(globalThis, 'fetch', async () => new Response(readFileSync(clip)));
+  await c.upload({ name: 'Clip.mp4', size: 20 * 1024 * 1024 });
+  assert.match(c.state.said[1], /➕ Added sound \*\*clip\*\*/);
+  assert.equal(path.extname(listSounds(s.id).find((sound) => sound.name === 'clip')!.file), '.mp3');
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({ pull: (stream) => stream.error(new Error('timed out')) })));
+  await c.upload({ name: 'Slow.mp4' });
+  assert.match(c.state.said[2], /couldn’t be downloaded/);
+  await c.upload({ name: 'big.mp4', size: 61 * 1024 * 1024 });
+  assert.match(c.state.shown!.content, /^⚠️ That video is over 60 MB/);
+
   // A taken name asks first, as /sound add does
   await c.upload({ name: 'x.wav' }, { value: 'Horn' });
   assert.match(c.state.shown!.content, /already a sound called \*\*horn\*\*/);
@@ -384,7 +398,7 @@ test('Add a sound opens a form, names the sound after its file when left empty, 
   assert.match(c.state.shown!.content, /^⚠️ File is over 5 MB/);
   await c.upload({ name: 'a.mp3' }, { value: 'no spaces' });
   assert.match(c.state.shown!.content, /^⚠️ Name can only use/);
-  assert.equal(c.state.said.length, 1);
+  assert.equal(c.state.said.length, 3);
 });
 
 test('without the sound managers role there’s no Add a sound, and a form left open is refused', async () => {
